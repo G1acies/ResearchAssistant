@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ra
+      POSTGRES_PASSWORD: ra
+      POSTGRES_DB: research_assistant
+    volumes:
+      - ../data/postgres:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
+    ports:
+      # 0.0.0.0 allows LAN access. Set RA_DB_BIND_ADDRESS=127.0.0.1 in
+      # deploy/.env to restrict it to the local machine again.
+      - "${RA_DB_BIND_ADDRESS:-127.0.0.1}:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ra -d research_assistant"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      RA_DATABASE_URL: postgresql+asyncpg://ra:ra@postgres:5432/research_assistant
+      RA_DATA_DIR: /data
+      RA_AUTO_CREATE_TABLES: "false"
+      RA_CORS_ORIGINS: '["http://127.0.0.1:5173","http://localhost:5173"]'
+      RA_LOG_LEVEL: INFO
+    volumes:
+      - ../data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10

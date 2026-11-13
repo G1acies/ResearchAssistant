@@ -1,0 +1,90 @@
+# ResearchAssistant Frontend — 阶段一
+
+React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
+
+当前实现阶段一：**应用骨架**，已接入 FastAPI 后端。
+
+## 已实现
+
+- 三栏研究工作室布局：会话 / 聊天 / 工作区
+- 多会话：新建、切换、搜索、重命名、置顶、删除
+- 基础聊天：Markdown、代码块、表格、KaTeX 公式
+- 真实 SSE 流式输出：逐字生成、停止、重试、复制
+- PostgreSQL 持久化：刷新后从后端恢复会话与消息
+- 模型 Provider 管理：Anthropic / OpenAI 兼容协议、Base URL、API Key、模型名、真实连接测试
+- Provider API Key 由后端加密存储，前端只看到掩码
+- 主题：默认浅色，支持深色；整体为黑白灰配色
+- 响应式侧边栏与工作区占位面板（文件 / 运行 / 引用，标注后续阶段）
+
+## 运行
+
+先启动后端（见 `../backend/README.md` 或仓库根 README），再启动前端：
+
+```bash
+pnpm install
+pnpm dev
+# http://127.0.0.1:5173
+```
+
+也可以在仓库根目录直接运行 `pnpm dev`（根 `package.json` 会转发到本目录）。
+
+如果端口显示监听但浏览器无响应，检查进程是否被挂起：
+```bash
+ps -o pid,stat,cmd -C node | grep vite
+# STAT 为 T 表示被 Ctrl+Z 暂停；在运行 pnpm dev 的终端执行 fg
+```
+
+默认后端地址是 `http://127.0.0.1:8000/api`。如需修改：
+
+```bash
+cp .env.example .env
+# 编辑 VITE_API_BASE_URL
+```
+
+构建与类型检查：
+
+```bash
+pnpm typecheck
+pnpm build
+```
+
+## 说明
+
+- 聊天请求由 `src/lib/api.ts` 调用 FastAPI。
+- 流式事件由 `src/lib/run-stream.ts` 通过 SSE 订阅。
+- 会话/消息不再保存在 localStorage；由后端写入 PostgreSQL。
+- 前端只持久化主题、工作区开关、选中的 Provider 与模型。
+- 停止生成会调用后端 `/api/runs/{run_id}/cancel`；重试会调用后端 retry 接口，替换原助手消息。
+
+## 浏览器冒烟测试
+
+需要本机 Chromium：
+
+```bash
+# 终端 1：启动后端与前端
+pnpm dev
+
+# 终端 2（Chromium 会自动探测常见路径）
+node scripts/smoke.mjs
+```
+
+截图默认输出到 `/tmp/ra-home.png`、`/tmp/ra-settings.png`。
+
+## 目录
+
+```text
+src/
+├── app/                 # 路由
+├── components/
+│   ├── chat/            # 消息流、Markdown、输入框、模型选择
+│   ├── layout/          # 外壳、顶栏、侧边栏
+│   ├── settings/        # Provider / 外观 / 数据设置
+│   ├── ui/              # shadcn 风格基础组件
+│   └── workspace/       # 右侧工作区
+├── features/
+│   └── conversations/   # 会话列表与操作
+├── lib/                 # API 客户端、SSE、模型与工具函数
+├── stores/              # Zustand 状态
+├── styles/              # Tailwind v4 主题与 Markdown 样式
+└── types/
+```

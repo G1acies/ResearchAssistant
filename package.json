@@ -1,0 +1,9 @@
+{
+  "name": "research-assistant",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --dir frontend dev",
+    "build": "pnpm --dir frontend build",
+    "typecheck": "pnpm --dir frontend typecheck"
+  }
+}
