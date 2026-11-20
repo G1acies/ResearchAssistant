@@ -1,6 +1,16 @@
+import pytest
+
 from ra_api.api.messages import derive_title
 from ra_api.crypto import decrypt_api_key, encrypt_api_key, mask_api_key
+from ra_api.schemas import PaperUpdate
 from ra_api.services.chat import _merge_consecutive, estimate_tokens
+from ra_api.services.storage import (
+    StorageError,
+    clean_original_name,
+    derive_paper_title,
+    looks_like_pdf,
+    resolve_storage_key,
+)
 
 
 def test_crypto_roundtrip_and_mask() -> None:
@@ -34,3 +44,37 @@ def test_merge_consecutive_roles() -> None:
         {"role": "user", "content": "one\n\ntwo"},
         {"role": "assistant", "content": "answer"},
     ]
+
+
+def test_looks_like_pdf() -> None:
+    assert looks_like_pdf(b"%PDF-1.7\n...")
+    assert looks_like_pdf(b"\n\n" + b"%PDF-1.4")
+    assert not looks_like_pdf(b"<html>not a pdf</html>")
+    assert not looks_like_pdf(b"x" * 2048 + b"%PDF-1.7")
+
+
+def test_clean_original_name() -> None:
+    assert clean_original_name("C:\\Users\\me\\paper.pdf") == "paper.pdf"
+    assert clean_original_name("../../etc/passwd") == "passwd"
+    assert clean_original_name(None) == "document.pdf"
+    assert clean_original_name("   ") == "document.pdf"
+
+
+def test_derive_paper_title() -> None:
+    assert derive_paper_title("attention_is_all_you_need.pdf") == "attention is all you need"
+    assert derive_paper_title("  my-paper.PDF  ") == "my-paper"
+    assert derive_paper_title(None) == "document"
+
+
+def test_resolve_storage_key_rejects_traversal() -> None:
+    with pytest.raises(StorageError):
+        resolve_storage_key("../outside.pdf")
+    assert resolve_storage_key("files/projects/x/original.pdf").name == "original.pdf"
+
+
+def test_paper_update_normalizes_fields() -> None:
+    update = PaperUpdate(title="  A Paper  ", authors=[" A ", "", "B", "  "])
+    assert update.title == "A Paper"
+    assert update.authors == ["A", "B"]
+    with pytest.raises(ValueError):
+        PaperUpdate(title="   ")

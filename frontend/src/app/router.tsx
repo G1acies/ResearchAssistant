@@ -3,6 +3,8 @@ import { MessageSquareDashed } from 'lucide-react'
 import { ChatView } from '@/components/chat/chat-view'
 import { AppShell } from '@/components/layout/app-shell'
 import { Button } from '@/components/ui/button'
+import { PaperLibraryView } from '@/features/papers/paper-library-view'
+import { PaperReaderView } from '@/features/papers/paper-reader-view'
 
 function NotFoundPage() {
   const navigate = useNavigate()
@@ -29,6 +31,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <ChatView /> },
       { path: 'c/:conversationId', element: <ChatView /> },
+      { path: 'papers', element: <PaperLibraryView /> },
+      { path: 'papers/:paperId', element: <PaperReaderView /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

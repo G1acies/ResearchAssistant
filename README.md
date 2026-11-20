@@ -2,7 +2,7 @@
 
 研究工作台：论文库 + 带引用的 RAG + 代码实验 Agent + 持久多轮对话。
 
-当前进度：**阶段一（应用骨架）**。前端已接入后端：Provider 配置、会话/消息持久化、SSE 流式对话、停止与重试均已打通。
+当前进度：**阶段二（论文与 RAG）进行中**。阶段一已完整打通 Provider 配置、会话/消息持久化、SSE 流式对话、停止与重试；阶段二已支持 PDF 上传、论文库、内置阅读器与异步 Markdown 解析，分块/检索待接入。
 
 ## 目录
 
@@ -34,7 +34,7 @@ docker compose -f deploy/docker-compose.yml up --build
 - API：`http://127.0.0.1:8000`
 - Swagger：`http://127.0.0.1:8000/api/docs`
 - PostgreSQL：仅映射 `127.0.0.1:5432`
-- 数据：`./data/postgres`、`./data/secret.key`
+- 数据：`./data/postgres`、`./data/secret.key`、`./data/files`（PDF 原文）
 
 本地不使用 Docker 的开发方式见 `backend/README.md`。
 
@@ -90,15 +90,24 @@ pnpm dev
 
 前端说明见 `frontend/README.md`。
 
-## 当前阶段一能力
+## 当前能力
 
 - 前端：多会话、真实 SSE 流式、停止/重试、PostgreSQL 持久化、Provider 管理、浅色/深色主题
 - 后端：Provider CRUD 与加密存储、会话 CRUD、消息历史、SSE 流式对话、停止生成、断线重连
+- 论文库：PDF 批量上传（拖拽）、SHA-256 去重、文件存储、元数据列表、内置 PDF 阅读器、重命名与删除
+- 异步解析：上传后后台任务队列解析为结构化 `document.json` 与 `parsed.md`，5 并发、60 秒超时、最多 100 页；支持失败重试与重新解析
+- 阅读器支持 PDF / Markdown 双视图，Markdown 按页展示
 - 支持 Anthropic Messages API 与 OpenAI Chat Completions 兼容协议
 - 无用户认证，服务只绑定本机回环地址
 
 ## 下一步
 
-1. 阶段二：论文上传、解析、分块、Embedding、混合检索、带页码引用
+1. 阶段二续：结构感知分块、Embedding、混合检索、带页码引用（PDF 上传与解析已完成）
 2. 阶段三：Tool Registry、Docker Sandbox、代码修改与实验运行
 3. 阶段四：Project State、Task State、暂停/恢复、HITL、论文-实验同步、长期记忆
+
+## 许可证
+
+本项目使用 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，完整文本见根目录 `LICENSE`。
+
+PDF 解析依赖 PyMuPDF、PyMuPDF4LLM 与 PyMuPDF Layout（AGPL-3.0）。分发桌面版或通过网络提供服务时，需要按 AGPL 提供对应源代码与许可证信息。

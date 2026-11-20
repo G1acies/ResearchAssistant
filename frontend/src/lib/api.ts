@@ -6,6 +6,7 @@ import type {
   ApiSendMessageResponse,
   ChatMessage,
   Conversation,
+  PaperInfo,
   ProviderInfo,
   ProviderProtocol,
   ProviderTestResult,
@@ -27,6 +28,33 @@ export class ApiError extends Error {
   }
 }
 
+async function throwApiError(response: Response): Promise<never> {
+  let message = `请求失败（HTTP ${response.status}）`
+  let retryable = response.status >= 500 || response.status === 429
+  try {
+    const body = (await response.json()) as {
+      detail?: unknown
+      code?: string
+      retryable?: boolean
+    }
+    if (typeof body.detail === 'string') {
+      message = body.detail
+    } else if (Array.isArray(body.detail)) {
+      const parts = body.detail.map((item) => {
+        if (item && typeof item === 'object' && 'msg' in item) {
+          return String((item as { msg: unknown }).msg)
+        }
+        return String(item)
+      })
+      if (parts.length) message = parts.join('；')
+    }
+    if (typeof body.retryable === 'boolean') retryable = body.retryable
+  } catch {
+    // Keep the HTTP fallback.
+  }
+  throw new ApiError(message, response.status, retryable)
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response
   try {
@@ -45,36 +73,45 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     )
   }
 
-  if (!response.ok) {
-    let message = `请求失败（HTTP ${response.status}）`
-    let retryable = response.status >= 500 || response.status === 429
-    try {
-      const body = (await response.json()) as {
-        detail?: unknown
-        code?: string
-        retryable?: boolean
-      }
-      if (typeof body.detail === 'string') {
-        message = body.detail
-      } else if (Array.isArray(body.detail)) {
-        const parts = body.detail.map((item) => {
-          if (item && typeof item === 'object' && 'msg' in item) {
-            return String((item as { msg: unknown }).msg)
-          }
-          return String(item)
-        })
-        if (parts.length) message = parts.join('；')
-      }
-      if (typeof body.retryable === 'boolean') retryable = body.retryable
-    } catch {
-      // Keep the HTTP fallback.
-    }
-    throw new ApiError(message, response.status, retryable)
-  }
+  if (!response.ok) await throwApiError(response)
 
   if (response.status === 204) {
     return undefined as T
   }
+  return (await response.json()) as T
+}
+
+async function requestText(path: string): Promise<string> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${path}`)
+  } catch {
+    throw new ApiError(
+      `无法连接后端服务（${API_BASE}）。请确认后端已启动。`,
+      0,
+      true,
+    )
+  }
+  if (!response.ok) await throwApiError(response)
+  return await response.text()
+}
+
+async function uploadRequest<T>(path: string, formData: FormData): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      body: formData,
+    })
+  } catch {
+    throw new ApiError(
+      `无法连接后端服务（${API_BASE}）。请确认后端已启动。`,
+      0,
+      true,
+    )
+  }
+
+  if (!response.ok) await throwApiError(response)
   return (await response.json()) as T
 }
 
@@ -203,4 +240,39 @@ export const runsApi = {
   cancel: (runId: string) =>
     request<ApiRun>(`/runs/${runId}/cancel`, { method: 'POST' }),
   get: (runId: string) => request<ApiRun>(`/runs/${runId}`),
+}
+
+export const papersApi = {
+  list: (query?: string) => {
+    const suffix = query?.trim() ? `?query=${encodeURIComponent(query.trim())}` : ''
+    return request<PaperInfo[]>(`/papers${suffix}`)
+  },
+  get: (id: string) => request<PaperInfo>(`/papers/${id}`),
+  upload: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return uploadRequest<PaperInfo>('/papers', form)
+  },
+  parse: (id: string) =>
+    request<PaperInfo>(`/papers/${id}/parse`, { method: 'POST' }),
+  markdown: (id: string) => requestText(`/papers/${id}/markdown`),
+  update: (
+    id: string,
+    input: Partial<{
+      title: string
+      authors: string[]
+      year: number | null
+      venue: string | null
+      doi: string | null
+      arxiv_id: string | null
+      abstract: string | null
+    }>,
+  ) =>
+    request<PaperInfo>(`/papers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  remove: (id: string) => request<void>(`/papers/${id}`, { method: 'DELETE' }),
+  fileUrl: (id: string, download = false) =>
+    `${API_BASE}/papers/${id}/file${download ? '?download=1' : ''}`,
 }

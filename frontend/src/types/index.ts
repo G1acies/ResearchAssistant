@@ -127,6 +127,27 @@ export interface ApiRun {
   finished_at: string | null
 }
 
+export interface PaperInfo {
+  id: string
+  title: string
+  authors: string[]
+  year: number | null
+  venue: string | null
+  doi: string | null
+  arxiv_id: string | null
+  abstract: string | null
+  status: string
+  page_count: number | null
+  parse_error: string | null
+  parsed_at: string | null
+  parse_warnings: string[]
+  file_id: string | null
+  file_size: number
+  original_name: string
+  created_at: string
+  updated_at: string
+}
+
 export type Theme = 'dark' | 'light'
 
 export interface ModelOption {

@@ -12,7 +12,7 @@ import {
   Settings2,
   Sparkles,
 } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ConversationList } from '@/features/conversations/conversation-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,11 +20,17 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 import { useChatStore } from '@/stores/chat-store'
+import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
 
-const RESOURCES = [
-  { label: '论文库', icon: Library, phase: '阶段二' },
+const RESOURCES: Array<{
+  label: string
+  icon: typeof Library
+  phase?: string
+  to?: string
+}> = [
+  { label: '论文库', icon: Library, to: '/papers' },
   { label: '知识库', icon: Database, phase: '阶段二' },
   { label: '代码', icon: Code2, phase: '阶段三' },
   { label: '实验', icon: FlaskConical, phase: '阶段三' },
@@ -33,6 +39,7 @@ const RESOURCES = [
 
 export function Sidebar() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { conversationId } = useParams()
   const [query, setQuery] = useState('')
 
@@ -42,6 +49,8 @@ export function Sidebar() {
   const deleteConversation = useChatStore((state) => state.deleteConversation)
   const renameConversation = useChatStore((state) => state.renameConversation)
   const setConversationPinned = useChatStore((state) => state.setConversationPinned)
+  const papers = usePaperStore((state) => state.papers)
+  const papersActive = location.pathname.startsWith('/papers')
 
   const provider = useCurrentProvider()
   const selectedModelId = useSettingsStore((state) => state.selectedModelId)
@@ -102,7 +111,7 @@ export function Sidebar() {
         <button
           type="button"
           className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-card/70"
-          title="阶段一：默认研究项目"
+          title="阶段二：默认研究项目"
         >
           <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <FolderKanban className="size-4" />
@@ -143,27 +152,53 @@ export function Sidebar() {
               研究空间
             </span>
             <Badge variant="outline" className="border-border/60 text-[9px] text-muted-foreground/60">
-              规划中
+              阶段二
             </Badge>
           </div>
           <div className="space-y-0.5">
-            {RESOURCES.map((resource) => (
-              <div
-                key={resource.label}
-                className="flex cursor-not-allowed items-center gap-2.5 rounded-lg px-2 py-1.5 text-[12px] text-muted-foreground/55"
-                title={`${resource.label}将在${resource.phase}启用`}
-                aria-disabled="true"
-              >
-                <resource.icon className="size-3.5" />
-                <span>{resource.label}</span>
-                <Badge
-                  variant="outline"
-                  className="ml-auto border-border/50 px-1.5 py-0 text-[9px] text-muted-foreground/50"
+            {RESOURCES.map((resource) =>
+              resource.to ? (
+                <button
+                  key={resource.label}
+                  type="button"
+                  onClick={() => {
+                    navigate(resource.to!)
+                    setSidebarOpen(false)
+                  }}
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors',
+                    papersActive && resource.to === '/papers'
+                      ? 'bg-accent text-foreground'
+                      : 'text-muted-foreground/75 hover:bg-accent/40 hover:text-foreground',
+                  )}
                 >
-                  {resource.phase}
-                </Badge>
-              </div>
-            ))}
+                  <resource.icon className="size-3.5" />
+                  <span>{resource.label}</span>
+                  <Badge
+                    variant={papersActive && resource.to === '/papers' ? 'default' : 'outline'}
+                    className="ml-auto px-1.5 py-0 text-[9px] tabular-nums"
+                  >
+                    {papers.length}
+                  </Badge>
+                </button>
+              ) : (
+                <div
+                  key={resource.label}
+                  className="flex cursor-not-allowed items-center gap-2.5 rounded-lg px-2 py-1.5 text-[12px] text-muted-foreground/55"
+                  title={`${resource.label}将在${resource.phase}启用`}
+                  aria-disabled="true"
+                >
+                  <resource.icon className="size-3.5" />
+                  <span>{resource.label}</span>
+                  <Badge
+                    variant="outline"
+                    className="ml-auto border-border/50 px-1.5 py-0 text-[9px] text-muted-foreground/50"
+                  >
+                    {resource.phase}
+                  </Badge>
+                </div>
+              ),
+            )}
           </div>
         </div>
 

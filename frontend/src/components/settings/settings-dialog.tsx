@@ -31,6 +31,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useChatStore } from '@/stores/chat-store'
+import { usePaperStore } from '@/stores/paper-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
 import type {
@@ -110,6 +111,8 @@ export function SettingsDialog() {
   const conversationLoading = useChatStore((state) => state.loadingList)
   const loadConversations = useChatStore((state) => state.loadConversations)
   const clearAllConversations = useChatStore((state) => state.clearAllConversations)
+  const paperCount = usePaperStore((state) => state.papers.length)
+  const loadPapers = usePaperStore((state) => state.loadPapers)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [isNew, setIsNew] = useState(false)
@@ -275,7 +278,7 @@ export function SettingsDialog() {
 
   async function handleRefresh() {
     clearProviderError()
-    await Promise.all([loadProviders(), loadConversations()])
+    await Promise.all([loadProviders(), loadConversations(), loadPapers()])
   }
 
   async function handleClearConversations() {
@@ -291,7 +294,7 @@ export function SettingsDialog() {
           <div className="flex items-center gap-2">
             <DialogTitle>设置</DialogTitle>
             <Badge variant="outline" className="border-border/60 text-[9px] text-muted-foreground">
-              阶段一
+              阶段二
             </Badge>
           </div>
           <DialogDescription>
@@ -549,11 +552,15 @@ export function SettingsDialog() {
                 服务端数据
               </h3>
               <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/65">
-                会话与消息保存在 PostgreSQL；Provider 密钥由后端加密。文件根目录为{' '}
-                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">./data</code>。
+                会话、消息与论文元数据保存在 PostgreSQL；Provider 密钥由后端加密。PDF
+                文件位于{' '}
+                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
+                  ./data/files
+                </code>
+                。
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div className="rounded-lg border border-border/60 bg-background/30 px-3 py-2">
                 <div className="text-[9px] uppercase tracking-wider text-muted-foreground/50">
                   会话
@@ -567,6 +574,12 @@ export function SettingsDialog() {
                   消息
                 </div>
                 <div className="mt-0.5 text-[15px] font-semibold tabular-nums">{messageCount}</div>
+              </div>
+              <div className="rounded-lg border border-border/60 bg-background/30 px-3 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-muted-foreground/50">
+                  论文
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold tabular-nums">{paperCount}</div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -596,7 +609,7 @@ export function SettingsDialog() {
         <DialogFooter className="shrink-0 border-t border-border/60 p-4 px-6">
           <div className="mr-auto hidden items-center gap-2 sm:flex">
             <Badge variant="outline" className="border-border/60 text-[9px] text-muted-foreground/60">
-              阶段一
+              阶段二
             </Badge>
             <span className="text-[10px] text-muted-foreground/50">保存后立即生效</span>
           </div>

@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from ra_api.api import conversations, health, messages, providers, runs
+from ra_api.api import conversations, health, messages, papers, providers, runs
 from ra_api.config import get_settings
 from ra_api.db import (
     SessionLocal,
@@ -15,6 +15,11 @@ from ra_api.db import (
     recover_interrupted_runs,
 )
 from ra_api.providers.base import ProviderError
+from ra_api.services.parse_queue import (
+    recover_interrupted_parse_tasks,
+    start_parse_workers,
+    stop_parse_workers,
+)
 
 settings = get_settings()
 
@@ -32,9 +37,19 @@ async def lifespan(_: FastAPI):
     async with SessionLocal() as session:
         project = await ensure_default_project(session)
         recovered = await recover_interrupted_runs(session)
-    logger.info("startup complete; project=%s recovered_runs=%s", project.name, recovered)
-    yield
-    await engine.dispose()
+        recovered_parse = await recover_interrupted_parse_tasks(session)
+    workers = start_parse_workers()
+    logger.info(
+        "startup complete; project=%s recovered_runs=%s recovered_parse=%s",
+        project.name,
+        recovered,
+        recovered_parse,
+    )
+    try:
+        yield
+    finally:
+        await stop_parse_workers(workers)
+        await engine.dispose()
 
 
 app = FastAPI(
@@ -59,6 +74,7 @@ app.add_middleware(
 
 app.include_router(health.router, prefix=settings.api_prefix)
 app.include_router(providers.router, prefix=settings.api_prefix)
+app.include_router(papers.router, prefix=settings.api_prefix)
 app.include_router(conversations.router, prefix=settings.api_prefix)
 app.include_router(messages.router, prefix=settings.api_prefix)
 app.include_router(runs.router, prefix=settings.api_prefix)

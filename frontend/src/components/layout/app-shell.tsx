@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { AlertCircle, X } from 'lucide-react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Header } from '@/components/layout/header'
 import { Sidebar } from '@/components/layout/sidebar'
 import { WorkspacePanel } from '@/components/workspace/workspace-panel'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useChatStore } from '@/stores/chat-store'
+import { usePaperStore } from '@/stores/paper-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
 
@@ -17,6 +18,8 @@ const SettingsDialog = lazy(() =>
 )
 
 export function AppShell() {
+  const location = useLocation()
+  const isPapers = location.pathname.startsWith('/papers')
   const theme = useSettingsStore((state) => state.theme)
   const workspaceOpen = useSettingsStore((state) => state.workspaceOpen)
   const sidebarOpen = useUiStore((state) => state.sidebarOpen)
@@ -29,6 +32,7 @@ export function AppShell() {
 
   const loadProviders = useSettingsStore((state) => state.loadProviders)
   const loadConversations = useChatStore((state) => state.loadConversations)
+  const loadPapers = usePaperStore((state) => state.loadPapers)
   const chatError = useChatStore((state) => state.error)
   const providerError = useSettingsStore((state) => state.providerError)
   const clearChatError = useChatStore((state) => state.clearError)
@@ -37,7 +41,8 @@ export function AppShell() {
   useEffect(() => {
     void loadProviders()
     void loadConversations()
-  }, [loadProviders, loadConversations])
+    void loadPapers()
+  }, [loadProviders, loadConversations, loadPapers])
 
   const error = chatError ?? providerError
   const clearError = chatError ? clearChatError : clearProviderError
@@ -85,7 +90,7 @@ export function AppShell() {
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <Outlet />
           </main>
-          {workspaceOpen ? <WorkspacePanel /> : null}
+          {workspaceOpen && !isPapers ? <WorkspacePanel /> : null}
         </div>
         <Suspense fallback={null}>
           <SettingsDialog />

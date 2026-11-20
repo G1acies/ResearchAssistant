@@ -1,6 +1,6 @@
-# ResearchAssistant Backend — 阶段一
+# ResearchAssistant Backend — 阶段一 + 阶段二 PDF
 
-FastAPI + PostgreSQL 的阶段一后端：Provider 配置、会话/消息持久化、SSE 流式对话、停止生成。
+FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流式对话、停止生成，以及 PDF 论文库。
 
 ## 已实现
 
@@ -19,6 +19,25 @@ FastAPI + PostgreSQL 的阶段一后端：Provider 配置、会话/消息持久�
 - 断线重连：SSE 支持 `Last-Event-ID` 与 `?after_seq=`
 - 启动时把上次未完成的 Run 标记为失败，避免卡在 running
 - 同一会话同一时间只允许一个活跃 Run（数据库部分唯一索引 + 应用检查）
+- 论文库（阶段二）
+  - `POST /api/papers` 上传 PDF，流式写入 `data/tmp` 后移动到 `data/files`
+  - 按 `sha256` 去重（同一项目内唯一），校验 `%PDF-` 文件头与大小上限
+  - `paper` 与 `file_object` 元数据写入 PostgreSQL，PDF 原文保留在文件系统
+  - 列表、搜索、详情、元数据更新、删除
+  - `GET /api/papers/{id}/file` 返回 PDF，支持 HTTP Range（供内置阅读器翻页）
+  - 文件响应支持 `?download=1` 强制下载
+- 异步解析（阶段二）
+  - 上传完成后立即返回，`task` 表记录解析作业，5 个后台 worker 并发消费
+  - 每个任务在独立子进程中运行 PyMuPDF4LLM，单篇超时 60 秒
+  - 最多 100 页；上传时用 PyMuPDF 预检页数、加密与可读性
+  - 输出 `document.json`（页面、块、章节、页码、bbox、warnings）和 `parsed.md`
+  - 支持 `POST /api/papers/{id}/parse` 重新解析
+  - `GET /api/papers/{id}/document`、`GET /api/papers/{id}/markdown` 读取解析结果
+  - 当前不做 OCR、公式识别和图片提取；图形内部文字会被丢弃，只保留题注与正文
+  - 首页作者/单位行会从正文中剔除，并尽量补全论文作者元数据
+  - 公式或公式密集段落会被识别并过滤，同时在 warnings 中提示数量
+  - 残留的 `<sup>`/`<sub>`/`<br>` 等 HTML 标签会清理为纯文本
+  - 扫描件会明确失败或产生 warning
 
 ## 本地运行
 
@@ -141,13 +160,46 @@ curl -N "$BASE/runs/<run_id>/events"
 curl -X POST "$BASE/runs/<run_id>/cancel"
 ```
 
+论文库：
+
+```bash
+# 上传 PDF（返回 paper 元数据；重复文件返回 409）
+curl -F "file=@paper.pdf;type=application/pdf" "$BASE/papers"
+
+# 列表 / 详情 / 重命名
+curl "$BASE/papers"
+curl "$BASE/papers/<paper_id>"
+curl -X PATCH "$BASE/papers/<paper_id>" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Attention Is All You Need","year":2017}'
+
+# 在线阅读（支持 Range）或下载
+curl -I "$BASE/papers/<paper_id>/file"
+curl -OJ "$BASE/papers/<paper_id>/file?download=1"
+
+# 异步解析 / 重新解析
+curl -X POST "$BASE/papers/<paper_id>/parse"
+
+# 解析结果
+curl "$BASE/papers/<paper_id>/document"
+curl "$BASE/papers/<paper_id>/markdown"
+
+# 删除论文、PDF 与解析产物
+curl -X DELETE "$BASE/papers/<paper_id>"
+```
+
 ## 数据与安全
 
 - 数据目录：`RA_DATA_DIR`，默认 `./data`
+- PDF 存储：`data/files/projects/{project_id}/papers/{paper_id}/original.pdf`
+- 解析产物：同目录下的 `document.json`、`parsed.md`
+- 上传大小上限：`RA_MAX_PDF_SIZE_MB`，默认 100 MB
+- 解析上限：`RA_PARSE_MAX_PAGES` 默认 100 页，`RA_PARSE_TIMEOUT_SECONDS` 默认 60 秒，`RA_PARSE_CONCURRENCY` 默认 5
 - 加密密钥：`RA_SECRET_KEY`；未设置时自动生成 `data/secret.key`（权限 `0600`）
 - API Key 不会通过 API 回显，只返回 `sk-…abcd` 形式的掩码
 - 无用户认证，服务只能绑定 `127.0.0.1`
-- 阶段一不做论文解析/Embedding；`zhparser` / `pg_bigm` 延后到阶段二的自定义 PostgreSQL 镜像
+- 当前已完成 PDF 上传与元数据管理；解析为 Markdown、分块、Embedding 尚未接入
+- `zhparser` / `pg_bigm` 延后到检索功能接入时再加
 
 ## 测试
 
@@ -167,10 +219,13 @@ PYTHONPATH=src uv run python tests/fake_provider.py
 
 将它配置成 `openai_compatible`，Base URL 填 `http://127.0.0.1:9999/v1`；或配置成 `anthropic`，Base URL 填 `http://127.0.0.1:9999`。
 
-## 已知阶段一限制
+## 已知限制
 
 - 单实例、单进程运行管理器（`asyncio.Task`）；不要开多个 Uvicorn worker
 - 只有默认项目，没有项目切换
 - 流式事件使用数据库轮询（150ms）；后续可换 `LISTEN/NOTIFY`
 - 前端已接入这些 API；前端开发服务器需要与后端同时运行
+- 解析器是 PyMuPDF4LLM（AGPL-3.0）；项目整体按 AGPL-3.0 发布
+- 当前不启用 OCR、公式识别和图片提取；扫描件与公式密集页面质量有限
+- 解析并发为 5 个独立子进程，内存占用会随并发上升
 - Docker 镜像尚未包含 `zhparser` / `pg_bigm`

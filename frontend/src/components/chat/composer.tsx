@@ -88,7 +88,7 @@ export function Composer({
                   <Paperclip className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>阶段二支持 PDF 附件与论文引用</TooltipContent>
+              <TooltipContent>论文库已支持 PDF 上传；对话附件将在后续接入</TooltipContent>
             </Tooltip>
 
             <div className="flex items-center gap-1 text-[10px] text-muted-foreground/45">
@@ -127,7 +127,7 @@ export function Composer({
         </div>
 
         <p className="mt-1.5 text-center text-[9.5px] leading-relaxed text-muted-foreground/35">
-          阶段一 · 回答由你配置的模型 Provider 生成，消息保存到本地 PostgreSQL
+          回答由你配置的模型 Provider 生成，消息保存到本地 PostgreSQL
         </p>
       </div>
     </div>

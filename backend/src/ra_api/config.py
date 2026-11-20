@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     provider_timeout_seconds: float = 300.0
     provider_connect_timeout_seconds: float = 10.0
 
+    max_pdf_size_mb: int = 100
+    upload_chunk_size: int = 1024 * 1024
+    parse_max_pages: int = 100
+    parse_timeout_seconds: int = 60
+    parse_concurrency: int = 5
+    parse_poll_interval_seconds: float = 0.5
+    parse_use_layout: bool = True
+
     anthropic_version: str = "2023-06-01"
     system_prompt: str = (
         "你是 ResearchAssistant 的研究助手，擅长论文阅读、研究规划与实验设计。"

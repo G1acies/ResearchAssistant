@@ -25,6 +25,7 @@ import {
   truncate,
 } from '@/lib/utils'
 import { useChatStore } from '@/stores/chat-store'
+import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
 
@@ -38,8 +39,13 @@ const TABS: Array<{ id: WorkspaceTab; label: string; icon: typeof Brain; phase?:
 ]
 
 const PHASES = [
-  { id: 1, title: '应用骨架', detail: '多会话 · 流式 · 持久化', state: 'current' as const },
-  { id: 2, title: '论文与 RAG', detail: '解析 · 检索 · 引用', state: 'next' as const },
+  { id: 1, title: '应用骨架', detail: '多会话 · 流式 · 持久化', state: 'done' as const },
+  {
+    id: 2,
+    title: '论文与 RAG',
+    detail: 'PDF 上传 · 解析 · 检索 · 引用',
+    state: 'current' as const,
+  },
   { id: 3, title: '代码 Agent', detail: '工具 · 沙箱 · 实验', state: 'next' as const },
   { id: 4, title: '研究工作流', detail: '状态 · 暂停 · 记忆', state: 'next' as const },
 ]
@@ -56,6 +62,7 @@ export function WorkspacePanel() {
   const [tab, setTab] = useState<WorkspaceTab>('context')
 
   const conversations = useChatStore((state) => state.conversations)
+  const paperCount = usePaperStore((state) => state.papers.length)
   const provider = useCurrentProvider()
   const selectedModelId = useSettingsStore((state) => state.selectedModelId)
   const setWorkspaceOpen = useSettingsStore((state) => state.setWorkspaceOpen)
@@ -63,6 +70,11 @@ export function WorkspacePanel() {
 
   const conversation = conversations.find((item) => item.id === conversationId)
   const model = getModelOption(conversation?.modelId ?? selectedModelId, provider)
+
+  const contextRows = CONTEXT_ROWS.map((row) => ({
+    ...row,
+    value: row.label === '论文库' ? `${paperCount} 篇` : row.value,
+  }))
 
   const stats = useMemo(() => {
     const messages = conversation?.messages ?? []
@@ -85,7 +97,7 @@ export function WorkspacePanel() {
           <PanelRight className="size-3.5 text-muted-foreground/60" />
           <span className="text-[12px] font-semibold">工作区</span>
           <Badge variant="outline" className="border-border/60 text-[9px] text-muted-foreground">
-            阶段一
+            阶段二
           </Badge>
         </div>
         <Button
@@ -176,42 +188,57 @@ export function WorkspacePanel() {
             <section className="rounded-xl border border-border/60 bg-card/40 p-3">
               <h3 className="text-[11px] font-semibold text-foreground/90">研究阶段</h3>
               <div className="mt-2.5 space-y-2">
-                {PHASES.map((phase) => (
-                  <div key={phase.id} className="flex items-start gap-2.5">
-                    <div
-                      className={cn(
-                        'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[9px] font-semibold',
-                        phase.state === 'current'
-                          ? 'border-primary/40 bg-primary/15 text-primary'
-                          : 'border-border/70 text-muted-foreground/50',
-                      )}
-                    >
-                      {phase.state === 'current' ? (
-                        <Check className="size-3" />
-                      ) : (
-                        <CircleDashed className="size-3" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
+                {PHASES.map((phase) => {
+                  const isCurrent = phase.state === 'current'
+                  const isDone = phase.state === 'done'
+                  return (
+                    <div key={phase.id} className="flex items-start gap-2.5">
                       <div
                         className={cn(
-                          'text-[11px] font-medium',
-                          phase.state === 'current'
-                            ? 'text-foreground'
-                            : 'text-muted-foreground/70',
+                          'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[9px] font-semibold',
+                          isCurrent
+                            ? 'border-primary/40 bg-primary/15 text-primary'
+                            : isDone
+                              ? 'border-border/70 bg-muted/60 text-foreground/55'
+                              : 'border-border/70 text-muted-foreground/50',
                         )}
                       >
-                        {phase.title}
+                        {isCurrent || isDone ? (
+                          <Check className="size-3" />
+                        ) : (
+                          <CircleDashed className="size-3" />
+                        )}
                       </div>
-                      <div className="text-[9.5px] text-muted-foreground/50">{phase.detail}</div>
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={cn(
+                            'text-[11px] font-medium',
+                            isCurrent
+                              ? 'text-foreground'
+                              : isDone
+                                ? 'text-foreground/70'
+                                : 'text-muted-foreground/70',
+                          )}
+                        >
+                          {phase.title}
+                        </div>
+                        <div className="text-[9.5px] text-muted-foreground/50">{phase.detail}</div>
+                      </div>
+                      {isCurrent ? (
+                        <Badge variant="default" className="text-[9px]">
+                          进行中
+                        </Badge>
+                      ) : isDone ? (
+                        <Badge
+                          variant="outline"
+                          className="border-border/50 text-[9px] text-muted-foreground/50"
+                        >
+                          已完成
+                        </Badge>
+                      ) : null}
                     </div>
-                    {phase.state === 'current' ? (
-                      <Badge variant="default" className="text-[9px]">
-                        进行中
-                      </Badge>
-                    ) : null}
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </section>
 
@@ -221,7 +248,7 @@ export function WorkspacePanel() {
                 <span className="text-[9.5px] text-muted-foreground/50">阶段二起启用</span>
               </div>
               <div className="mt-2 space-y-1">
-                {CONTEXT_ROWS.map((row) => (
+                {contextRows.map((row) => (
                   <div
                     key={row.label}
                     className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-[11px]"
@@ -248,7 +275,8 @@ export function WorkspacePanel() {
                 <h3 className="text-[11px] font-semibold">后端已接入</h3>
               </div>
               <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground/75">
-                消息会保存到 PostgreSQL，回复由你配置的 Provider 通过 SSE 流式返回。论文库与工具执行将在后续阶段启用。
+                消息保存到 PostgreSQL，回复由你配置的 Provider 通过 SSE 流式返回。论文 PDF
+                保存在本地文件系统；解析、检索与工具执行将在后续步骤接入。
               </p>
               <Button
                 variant="outline"

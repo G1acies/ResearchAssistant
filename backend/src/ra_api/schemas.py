@@ -182,6 +182,55 @@ class RunOut(BaseModel):
     finished_at: datetime | None
 
 
+class PaperOut(BaseModel):
+    id: UUID
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    year: int | None
+    venue: str | None
+    doi: str | None
+    arxiv_id: str | None
+    abstract: str | None
+    status: str
+    page_count: int | None
+    parse_error: str | None
+    parsed_at: datetime | None
+    parse_warnings: list[str] = Field(default_factory=list)
+    file_id: UUID | None
+    file_size: int
+    original_name: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaperUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    authors: list[str] | None = None
+    year: int | None = Field(default=None, ge=0, le=3000)
+    venue: str | None = Field(default=None, max_length=300)
+    doi: str | None = Field(default=None, max_length=200)
+    arxiv_id: str | None = Field(default=None, max_length=100)
+    abstract: str | None = Field(default=None, max_length=100_000)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("标题不能为空")
+        return cleaned
+
+    @field_validator("authors")
+    @classmethod
+    def normalize_authors(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        authors = [author.strip() for author in value if author.strip()]
+        return authors[:100]
+
+
 class HealthOut(BaseModel):
     status: str
     database: str

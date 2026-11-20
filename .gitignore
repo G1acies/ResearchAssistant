@@ -58,5 +58,5 @@ target/
 src-tauri/target/
 
 # Local Claude settings
-.claude/settings.local.json
+.claude
 /docs/

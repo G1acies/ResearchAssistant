@@ -50,7 +50,7 @@ export function EmptyState({ onPrompt, providerConfigured, onConfigure }: EmptyS
             开始一段研究对话
           </h1>
           <p className="mt-2 max-w-lg text-[12.5px] leading-relaxed text-muted-foreground/70">
-            当前是阶段一应用骨架：多会话、SSE 流式输出与 PostgreSQL 持久化已经就绪。阶段二会接入论文库、混合检索和带页码的引用。
+            阶段一的应用骨架已经就绪；阶段二已支持 PDF 上传与论文库管理，解析、检索和带页码的引用正在接入。
           </p>
         </div>
 

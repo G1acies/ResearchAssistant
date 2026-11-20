@@ -1,8 +1,8 @@
-# ResearchAssistant Frontend — 阶段一
+# ResearchAssistant Frontend — 阶段一 + 阶段二 PDF
 
 React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 
-当前实现阶段一：**应用骨架**，已接入 FastAPI 后端。
+阶段一（应用骨架）已完整接入后端；阶段二已加入 PDF 论文库。
 
 ## 已实现
 
@@ -13,6 +13,12 @@ React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 - PostgreSQL 持久化：刷新后从后端恢复会话与消息
 - 模型 Provider 管理：Anthropic / OpenAI 兼容协议、Base URL、API Key、模型名、真实连接测试
 - Provider API Key 由后端加密存储，前端只看到掩码
+- 论文库：PDF 拖拽/批量上传、搜索、重命名、下载、删除、SHA-256 去重提示
+- 内置 PDF 阅读器（原生 PDF 查看器，支持 Range 请求）
+- 上传后自动异步解析：状态轮询、失败原因与重试、重新解析
+- PDF / Markdown 双视图：Markdown 按页展示，显示解析警告
+- 图形内部的坐标轴、图例、节点文字会被过滤，题注与正文保留
+- 首页作者/单位行与公式密集段落会被过滤；过滤数量显示为解析警告
 - 主题：默认浅色，支持深色；整体为黑白灰配色
 - 响应式侧边栏与工作区占位面板（文件 / 运行 / 引用，标注后续阶段）
 
@@ -55,6 +61,10 @@ pnpm build
 - 会话/消息不再保存在 localStorage；由后端写入 PostgreSQL。
 - 前端只持久化主题、工作区开关、选中的 Provider 与模型。
 - 停止生成会调用后端 `/api/runs/{run_id}/cancel`；重试会调用后端 retry 接口，替换原助手消息。
+- PDF 由 `src/stores/paper-store.ts` 管理；上传走 multipart，阅读器通过后端文件接口加载。
+- 解析在后台执行，前端每 2 秒轮询列表或详情，直到状态离开 `parsing`。
+- `parsed.md` 中的 `<!-- page: N -->` 标记由前端拆分为按页展示。
+- 分块、检索与引用尚未接入。
 
 ## 浏览器冒烟测试
 
@@ -82,7 +92,8 @@ src/
 │   ├── ui/              # shadcn 风格基础组件
 │   └── workspace/       # 右侧工作区
 ├── features/
-│   └── conversations/   # 会话列表与操作
+│   ├── conversations/   # 会话列表与操作
+│   └── papers/          # 论文库与 PDF 阅读器
 ├── lib/                 # API 客户端、SSE、模型与工具函数
 ├── stores/              # Zustand 状态
 ├── styles/              # Tailwind v4 主题与 Markdown 样式
