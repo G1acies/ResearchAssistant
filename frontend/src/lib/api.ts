@@ -6,8 +6,12 @@ import type {
   ApiSendMessageResponse,
   ChatMessage,
   Conversation,
+  EmbeddingConfigDraft,
+  EmbeddingConfigInfo,
+  EmbeddingTestResult,
   PaperInfo,
   ProviderInfo,
+  RunLog,
   ProviderProtocol,
   ProviderTestResult,
 } from '@/types'
@@ -148,6 +152,8 @@ export function toConversation(
     messages,
     pinned: summary.pinned,
     archived: summary.archived,
+    useRag: summary.use_rag,
+    modelConfirmed: summary.model_confirmed,
     messageCount: summary.message_count,
   }
 }
@@ -197,6 +203,7 @@ export const conversationsApi = {
     title?: string
     provider_config_id?: string
     model_id?: string
+    use_rag?: boolean
   }) =>
     request<ApiConversationSummary>('/conversations', {
       method: 'POST',
@@ -211,6 +218,7 @@ export const conversationsApi = {
       model_id: string | null
       archived: boolean
       pinned: boolean
+      use_rag: boolean
     }>,
   ) =>
     request<ApiConversationSummary>(`/conversations/${id}`, {
@@ -234,6 +242,11 @@ export const messagesApi = {
       `/conversations/${conversationId}/messages/${messageId}/retry`,
       { method: 'POST' },
     ),
+}
+
+export const logsApi = {
+  list: (conversationId: string, limit = 200) =>
+    request<RunLog[]>(`/conversations/${conversationId}/logs?limit=${limit}`),
 }
 
 export const runsApi = {
@@ -272,7 +285,48 @@ export const papersApi = {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
+  index: (id: string) =>
+    request<PaperInfo>(`/papers/${id}/index`, { method: 'POST' }),
+  indexAll: () =>
+    request<{ queued: number }>('/papers/index-all', { method: 'POST' }),
   remove: (id: string) => request<void>(`/papers/${id}`, { method: 'DELETE' }),
   fileUrl: (id: string, download = false) =>
     `${API_BASE}/papers/${id}/file${download ? '?download=1' : ''}`,
+}
+
+export const embeddingConfigsApi = {
+  list: () => request<EmbeddingConfigInfo[]>('/embedding-configs'),
+  create: (draft: EmbeddingConfigDraft) =>
+    request<EmbeddingConfigInfo>('/embedding-configs', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: draft.name.trim(),
+        base_url: draft.baseUrl.trim(),
+        api_key: draft.apiKey.trim(),
+        model: draft.model.trim(),
+        batch_size: draft.batchSize,
+        is_default: draft.isDefault ?? false,
+      }),
+    }),
+  update: (
+    id: string,
+    draft: Partial<EmbeddingConfigDraft>,
+  ) =>
+    request<EmbeddingConfigInfo>(`/embedding-configs/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        ...(draft.name !== undefined ? { name: draft.name.trim() } : {}),
+        ...(draft.baseUrl !== undefined ? { base_url: draft.baseUrl.trim() } : {}),
+        ...(draft.apiKey?.trim() ? { api_key: draft.apiKey.trim() } : {}),
+        ...(draft.model !== undefined ? { model: draft.model.trim() } : {}),
+        ...(draft.batchSize !== undefined ? { batch_size: draft.batchSize } : {}),
+        ...(draft.isDefault !== undefined ? { is_default: draft.isDefault } : {}),
+      }),
+    }),
+  remove: (id: string) =>
+    request<void>(`/embedding-configs/${id}`, { method: 'DELETE' }),
+  test: (id: string) =>
+    request<EmbeddingTestResult>(`/embedding-configs/${id}/test`, {
+      method: 'POST',
+    }),
 }

@@ -5,7 +5,15 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from ra_api.api import conversations, health, messages, papers, providers, runs
+from ra_api.api import (
+    conversations,
+    embedding_configs,
+    health,
+    messages,
+    papers,
+    providers,
+    runs,
+)
 from ra_api.config import get_settings
 from ra_api.db import (
     SessionLocal,
@@ -74,6 +82,7 @@ app.add_middleware(
 
 app.include_router(health.router, prefix=settings.api_prefix)
 app.include_router(providers.router, prefix=settings.api_prefix)
+app.include_router(embedding_configs.router, prefix=settings.api_prefix)
 app.include_router(papers.router, prefix=settings.api_prefix)
 app.include_router(conversations.router, prefix=settings.api_prefix)
 app.include_router(messages.router, prefix=settings.api_prefix)

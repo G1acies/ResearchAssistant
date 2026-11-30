@@ -105,6 +105,7 @@ class ConversationCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     provider_config_id: UUID | None = None
     model_id: str | None = Field(default=None, max_length=200)
+    use_rag: bool = True
 
 
 class ConversationUpdate(BaseModel):
@@ -113,6 +114,7 @@ class ConversationUpdate(BaseModel):
     model_id: str | None = Field(default=None, max_length=200)
     archived: bool | None = None
     pinned: bool | None = None
+    use_rag: bool | None = None
 
 
 class ConversationSummary(BaseModel):
@@ -125,6 +127,8 @@ class ConversationSummary(BaseModel):
     model_id: str | None
     archived: bool
     pinned: bool
+    use_rag: bool
+    model_confirmed: bool
     created_at: datetime
     updated_at: datetime
 
@@ -196,6 +200,9 @@ class PaperOut(BaseModel):
     parse_error: str | None
     parsed_at: datetime | None
     parse_warnings: list[str] = Field(default_factory=list)
+    index_error: str | None
+    indexed_at: datetime | None
+    chunk_count: int | None
     file_id: UUID | None
     file_size: int
     original_name: str
@@ -229,6 +236,88 @@ class PaperUpdate(BaseModel):
             return None
         authors = [author.strip() for author in value if author.strip()]
         return authors[:100]
+
+
+class EmbeddingConfigCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    protocol: Literal["openai_compatible"] = "openai_compatible"
+    base_url: str = Field(min_length=1, max_length=500)
+    api_key: str = Field(min_length=1, max_length=4000)
+    model: str = Field(min_length=1, max_length=200)
+    batch_size: int = Field(default=10, ge=1, le=2048)
+    is_default: bool = False
+
+    @field_validator("name", "model")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("字段不能为空")
+        return cleaned
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        if not cleaned.startswith(("http://", "https://")):
+            raise ValueError("base_url 必须以 http:// 或 https:// 开头")
+        return cleaned
+
+
+class EmbeddingConfigUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    base_url: str | None = Field(default=None, min_length=1, max_length=500)
+    api_key: str | None = Field(default=None, max_length=4000)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    batch_size: int | None = Field(default=None, ge=1, le=2048)
+    is_default: bool | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().rstrip("/")
+        if not cleaned.startswith(("http://", "https://")):
+            raise ValueError("base_url 必须以 http:// 或 https:// 开头")
+        return cleaned
+
+
+class EmbeddingConfigOut(BaseModel):
+    id: UUID
+    name: str
+    protocol: str
+    base_url: str
+    model: str
+    dimensions: int
+    batch_size: int
+    is_default: bool
+    api_key_masked: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class EmbeddingTestOut(BaseModel):
+    ok: bool
+    model: str
+    dimensions: int
+    latency_ms: int
+    message: str = ""
+
+
+class RunLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: UUID
+    conversation_id: UUID
+    stage: str
+    event: str
+    level: str
+    message: str
+    payload: dict[str, Any]
+    duration_ms: int | None
+    created_at: datetime
 
 
 class HealthOut(BaseModel):

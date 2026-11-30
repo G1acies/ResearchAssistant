@@ -18,6 +18,7 @@ from ra_api.db import SessionLocal
 from ra_api.models import FileObject, Paper
 from ra_api.models import Task as TaskModel
 from ra_api.parsers.schema import ParseDocument
+from ra_api.services.indexer import build_index_task, run_index_task
 from ra_api.services.storage import (
     data_root,
     derive_paper_title,
@@ -93,12 +94,27 @@ async def worker_loop(index: int) -> None:
             await asyncio.sleep(settings.parse_poll_interval_seconds)
             continue
         try:
-            await _run_task(task_id)
+            await _dispatch_task(task_id)
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("parse task %s crashed", task_id)
-            await _fail_task(task_id, "解析任务异常退出")
+            logger.exception("task %s crashed", task_id)
+            await _fail_task(task_id, "后台任务异常退出")
+
+
+async def _dispatch_task(task_id: UUID) -> None:
+    async with SessionLocal() as session:
+        task = await session.get(TaskModel, task_id)
+        if task is None:
+            return
+        task_type = task.type
+
+    if task_type == "parse_paper":
+        await _run_parse_task(task_id)
+    elif task_type == "index_paper":
+        await run_index_task(task_id)
+    else:
+        await _fail_task(task_id, f"不支持的任务类型：{task_type}")
 
 
 async def _claim_task(worker_id: str) -> UUID | None:
@@ -125,7 +141,7 @@ async def _claim_task(worker_id: str) -> UUID | None:
         return task.id
 
 
-async def _run_task(task_id: UUID) -> None:
+async def _run_parse_task(task_id: UUID) -> None:
     async with SessionLocal() as session:
         task = await session.get(TaskModel, task_id)
         if task is None:
@@ -259,6 +275,7 @@ async def _finish_success(
         paper.status = "parsed"
         paper.parse_error = None
         paper.parsed_at = now
+        paper.index_error = None
 
         task.status = "succeeded"
         task.progress = 1.0
@@ -271,6 +288,21 @@ async def _finish_success(
             "warnings": len(document.warnings),
             "duration_ms": document.parser.duration_ms,
         }
+
+        if settings.auto_index_after_parse:
+            existing_index_task = await session.scalar(
+                select(TaskModel)
+                .where(
+                    TaskModel.type == "index_paper",
+                    TaskModel.status.in_(("queued", "running")),
+                    TaskModel.payload["paper_id"].astext == str(paper_id),
+                )
+                .limit(1)
+            )
+            if existing_index_task is None:
+                session.add(build_index_task(project_id, paper_id))
+            paper.status = "chunking"
+
         await session.commit()
 
 

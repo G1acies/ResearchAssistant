@@ -12,13 +12,14 @@ from ra_api.api.common import (
     provider_or_404,
 )
 from ra_api.db import get_session
-from ra_api.models import Conversation, Message, ProviderConfig
+from ra_api.models import Conversation, Message, ProviderConfig, RunLog
 from ra_api.schemas import (
     ConversationCreate,
     ConversationDetail,
     ConversationSummary,
     ConversationUpdate,
     MessageOut,
+    RunLogOut,
 )
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -68,6 +69,8 @@ async def create_conversation(
         provider_config_id=provider.id if provider else None,
         title=(payload.title or "新会话").strip() or "新会话",
         model_id=model_id,
+        use_rag=payload.use_rag,
+        model_confirmed=True,
     )
     session.add(conversation)
     await session.commit()
@@ -111,6 +114,27 @@ async def list_messages(
     return [MessageOut.model_validate(message) for message in messages]
 
 
+@router.get("/{conversation_id}/logs", response_model=list[RunLogOut])
+async def list_conversation_logs(
+    conversation_id: UUID,
+    limit: int = Query(default=200, ge=1, le=500),
+    run_id: UUID | None = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> list[RunLogOut]:
+    project = await default_project(session)
+    conversation = await conversation_or_404(session, conversation_id, project.id)
+    statement = (
+        select(RunLog)
+        .where(RunLog.conversation_id == conversation.id)
+        .order_by(RunLog.id.desc())
+        .limit(limit)
+    )
+    if run_id is not None:
+        statement = statement.where(RunLog.run_id == run_id)
+    logs = (await session.scalars(statement)).all()
+    return [RunLogOut.model_validate(log) for log in logs]
+
+
 @router.patch("/{conversation_id}", response_model=ConversationSummary)
 async def update_conversation(
     conversation_id: UUID,
@@ -126,8 +150,11 @@ async def update_conversation(
         conversation.archived = payload.archived
     if payload.pinned is not None:
         conversation.pinned = payload.pinned
+    if payload.use_rag is not None:
+        conversation.use_rag = payload.use_rag
     if "model_id" in payload.model_fields_set:
         conversation.model_id = payload.model_id
+        conversation.model_confirmed = True
     if "provider_config_id" in payload.model_fields_set:
         if payload.provider_config_id is None:
             conversation.provider_config_id = None
@@ -136,6 +163,7 @@ async def update_conversation(
             conversation.provider_config_id = provider.id
             if conversation.model_id is None:
                 conversation.model_id = provider.model
+        conversation.model_confirmed = True
 
     conversation.updated_at = datetime.now(UTC)
     await session.commit()

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { ArrowUp, Paperclip, Sparkles, Square } from 'lucide-react'
+import { ArrowUp, BookOpen, Paperclip, Sparkles, Square } from 'lucide-react'
+import { ModelSelector } from '@/components/chat/model-selector'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -14,6 +15,9 @@ interface ComposerProps {
   placeholder?: string
   disabled?: boolean
   disabledHint?: string
+  useRag: boolean
+  ragAvailable: boolean
+  onToggleRag: () => void
 }
 
 export function Composer({
@@ -25,6 +29,9 @@ export function Composer({
   placeholder = '提出一个研究问题，或让 Agent 规划下一步…',
   disabled = false,
   disabledHint = '请先在设置中配置模型 Provider。',
+  useRag,
+  ragAvailable,
+  onToggleRag,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const composingRef = useRef(false)
@@ -90,6 +97,37 @@ export function Composer({
               </TooltipTrigger>
               <TooltipContent>论文库已支持 PDF 上传；对话附件将在后续接入</TooltipContent>
             </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    'h-7 gap-1 px-2 text-[10px]',
+                    useRag && ragAvailable
+                      ? 'bg-accent/70 text-foreground'
+                      : 'text-muted-foreground/55',
+                  )}
+                  onClick={onToggleRag}
+                  disabled={!ragAvailable}
+                  aria-pressed={useRag && ragAvailable}
+                >
+                  <BookOpen className="size-3.5" />
+                  论文库
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {ragAvailable
+                  ? useRag
+                    ? '关闭论文库检索'
+                    : '开启论文库检索'
+                  : '论文库还没有可检索的论文，请先上传并完成索引'}
+              </TooltipContent>
+            </Tooltip>
+
+            <ModelSelector compact />
 
             <div className="flex items-center gap-1 text-[10px] text-muted-foreground/45">
               <Sparkles className="size-3 text-foreground/35" />

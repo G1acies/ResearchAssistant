@@ -544,7 +544,7 @@ def _build_sections(blocks: list[Block], pages: list[PageInfo]) -> list[Section]
             while stack and stack[-1].level >= level:
                 stack.pop()
             title = block.text.strip() or "未命名章节"
-            normalized_title = re.sub(r"^[\d.\s]+", "", title.lower()).strip()
+            normalized_title = re.sub(r"^[\d.\s*_`]+", "", title.lower()).strip()
             kind = (
                 "references"
                 if REFERENCE_HEADING.match(normalized_title)

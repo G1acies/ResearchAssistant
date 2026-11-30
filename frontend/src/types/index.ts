@@ -9,8 +9,12 @@ export interface Citation {
   sourceType: CitationSourceType
   title: string
   page?: number
+  pageEnd?: number
   quote?: string
   href?: string
+  paperId?: string
+  chunkId?: string
+  section?: string[]
 }
 
 export interface TokenUsage {
@@ -41,6 +45,8 @@ export interface Conversation {
   messages: ChatMessage[]
   pinned: boolean
   archived: boolean
+  useRag: boolean
+  modelConfirmed: boolean
   messageCount: number
 }
 
@@ -100,6 +106,8 @@ export interface ApiConversationSummary {
   model_id: string | null
   archived: boolean
   pinned: boolean
+  use_rag: boolean
+  model_confirmed: boolean
   created_at: string
   updated_at: string
 }
@@ -112,6 +120,19 @@ export interface ApiSendMessageResponse {
   run_id: string
   user_message: ApiMessage
   assistant_message: ApiMessage
+}
+
+export interface RunLog {
+  id: number
+  run_id: string
+  conversation_id: string
+  stage: string
+  event: string
+  level: string
+  message: string
+  payload: Record<string, unknown>
+  duration_ms: number | null
+  created_at: string
 }
 
 export interface ApiRun {
@@ -141,11 +162,45 @@ export interface PaperInfo {
   parse_error: string | null
   parsed_at: string | null
   parse_warnings: string[]
+  index_error: string | null
+  indexed_at: string | null
+  chunk_count: number | null
   file_id: string | null
   file_size: number
   original_name: string
   created_at: string
   updated_at: string
+}
+
+export interface EmbeddingConfigInfo {
+  id: string
+  name: string
+  protocol: 'openai_compatible'
+  base_url: string
+  model: string
+  dimensions: number
+  batch_size: number
+  is_default: boolean
+  api_key_masked: string
+  created_at: string
+  updated_at: string
+}
+
+export interface EmbeddingConfigDraft {
+  name: string
+  baseUrl: string
+  apiKey: string
+  model: string
+  batchSize: number
+  isDefault?: boolean
+}
+
+export interface EmbeddingTestResult {
+  ok: boolean
+  model: string
+  dimensions: number
+  latency_ms: number
+  message: string
 }
 
 export type Theme = 'dark' | 'light'
@@ -159,4 +214,5 @@ export interface ModelOption {
   contextWindow: number
   description: string
   tag?: string
+  providerConfigId?: string
 }

@@ -70,6 +70,8 @@ def conversation_summary(conversation: Conversation, message_count: int) -> Conv
         model_id=conversation.model_id,
         archived=conversation.archived,
         pinned=conversation.pinned,
+        use_rag=conversation.use_rag,
+        model_confirmed=conversation.model_confirmed,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
     )

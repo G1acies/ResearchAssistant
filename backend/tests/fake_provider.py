@@ -1,7 +1,10 @@
 """Local fake provider used by smoke tests; never points at real APIs."""
 
 import asyncio
+import hashlib
 import json
+import math
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
@@ -52,6 +55,43 @@ async def openai_chat(request: Request) -> StreamingResponse:
         yield _sse("[DONE]")
 
     return StreamingResponse(generate(), media_type="text/event-stream")
+
+
+def _fake_embedding(text: str, dimensions: int = 8) -> list[float]:
+    vector = [0.0] * dimensions
+    tokens = re.findall(r"[a-zA-Z0-9_]+|[一-鿿]", text.lower())
+    for token in tokens:
+        digest = hashlib.md5(token.encode("utf-8")).digest()
+        for index in range(dimensions):
+            vector[index] += (digest[index] - 127.5) / 127.5
+    norm = math.sqrt(sum(value * value for value in vector))
+    if norm == 0:
+        vector[0] = 1.0
+        return vector
+    return [value / norm for value in vector]
+
+
+@app.post("/v1/embeddings")
+async def openai_embeddings(request: Request) -> dict:
+    body = await request.json()
+    model = body.get("model", "fake-embedding")
+    inputs = body.get("input", [])
+    if isinstance(inputs, str):
+        inputs = [inputs]
+    data = [
+        {
+            "object": "embedding",
+            "index": index,
+            "embedding": _fake_embedding(str(text)),
+        }
+        for index, text in enumerate(inputs)
+    ]
+    return {
+        "object": "list",
+        "model": model,
+        "data": data,
+        "usage": {"prompt_tokens": 10, "total_tokens": 10},
+    }
 
 
 @app.post("/v1/messages")

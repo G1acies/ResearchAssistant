@@ -99,3 +99,21 @@ export function getAvailableModels(provider?: ProviderInfo | null) {
   if (matching.some((model) => model.id === provider.model)) return matching
   return [getModelOption(provider.model, provider), ...matching]
 }
+
+/** Models explicitly configured on the user's providers. */
+export function getProviderModelOptions(providers: ProviderInfo[]): ModelOption[] {
+  return providers.map((provider) => ({
+    id: provider.model,
+    label: provider.model,
+    shortLabel:
+      provider.model.length > 18 ? `${provider.model.slice(0, 18)}…` : provider.model,
+    provider: provider.name,
+    protocol: provider.protocol,
+    contextWindow: 128_000,
+    description: provider.is_default
+      ? '当前 Provider 的默认模型'
+      : '来自你配置的 Provider',
+    tag: provider.is_default ? '默认' : undefined,
+    providerConfigId: provider.id,
+  }))
+}

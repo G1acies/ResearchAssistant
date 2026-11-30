@@ -1,5 +1,5 @@
 import { API_BASE } from '@/lib/api'
-import type { TokenUsage } from '@/types'
+import type { Citation, TokenUsage } from '@/types'
 
 interface RunEventEnvelope {
   seq: number
@@ -11,6 +11,7 @@ interface RunEventEnvelope {
 
 export interface RunStreamHandlers {
   onDelta: (delta: string, messageId: string) => void
+  onCitations?: (citations: Citation[], messageId: string) => void
   onCompleted: (usage?: TokenUsage) => void
   onFailed: (message: string) => void
   onCancelled: () => void
@@ -65,6 +66,16 @@ export function openRunStream(runId: string, handlers: RunStreamHandlers): () =>
     const messageId = envelope.data.message_id
     if (typeof delta === 'string' && typeof messageId === 'string') {
       handlers.onDelta(delta, messageId)
+    }
+  })
+
+  source.addEventListener('message.citations', (event) => {
+    const envelope = parseEvent(event)
+    if (!envelope) return
+    const citations = envelope.data.citations
+    const messageId = envelope.data.message_id
+    if (Array.isArray(citations) && typeof messageId === 'string') {
+      handlers.onCitations?.(citations as Citation[], messageId)
     }
   })
 

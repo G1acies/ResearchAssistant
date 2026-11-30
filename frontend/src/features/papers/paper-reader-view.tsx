@@ -9,7 +9,7 @@ import {
   RefreshCw,
   ScanText,
 } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Markdown } from '@/components/chat/markdown'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,7 @@ const STATUS_LABELS: Record<string, string> = {
   parsing: '解析中',
   parsed: '已解析',
   chunking: '分块中',
+  chunked: '已分块',
   embedding: '索引中',
   ready: '可检索',
   failed: '处理失败',
@@ -109,6 +110,9 @@ function ViewTab({
 export function PaperReaderView() {
   const { paperId } = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const pageParam = Number(searchParams.get('page'))
+  const targetPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : null
   const [paper, setPaper] = useState<PaperInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -154,9 +158,12 @@ export function PaperReaderView() {
   }, [paperId])
 
   const parsing = paper?.status === 'parsing' || paper?.status === 'uploaded'
+  const indexing =
+    paper?.status === 'chunking' || paper?.status === 'embedding'
+  const polling = parsing || indexing
 
   useEffect(() => {
-    if (!paperId || !parsing) return
+    if (!paperId || !polling) return
     const timer = window.setInterval(() => {
       void papersApi
         .get(paperId)
@@ -164,7 +171,7 @@ export function PaperReaderView() {
         .catch(() => undefined)
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [paperId, parsing])
+  }, [paperId, polling])
 
   const canViewMarkdown = Boolean(paper?.parsed_at)
 
@@ -265,14 +272,20 @@ export function PaperReaderView() {
               size="sm"
               className="hidden h-7 gap-1.5 text-[11px] sm:flex"
               onClick={handleParse}
-              disabled={parsing}
+              disabled={parsing || indexing}
             >
-              {parsing ? (
+              {parsing || indexing ? (
                 <Loader2 className="size-3.5 animate-spin" />
               ) : (
                 <ScanText className="size-3.5" />
               )}
-              {parsing ? '解析中' : paper.parsed_at ? '重新解析' : '开始解析'}
+              {parsing
+                ? '解析中'
+                : indexing
+                  ? '索引中'
+                  : paper.parsed_at
+                    ? '重新解析'
+                    : '开始解析'}
             </Button>
             <Button
               variant="outline"
@@ -338,7 +351,7 @@ export function PaperReaderView() {
             size="sm"
             className="h-6 shrink-0 px-2 text-[10px] text-destructive hover:bg-destructive/10"
             onClick={handleParse}
-            disabled={parsing}
+            disabled={parsing || indexing}
           >
             重试
           </Button>
@@ -365,7 +378,7 @@ export function PaperReaderView() {
           </div>
         ) : paper && view === 'pdf' ? (
           <iframe
-            src={papersApi.fileUrl(paper.id)}
+            src={`${papersApi.fileUrl(paper.id)}${targetPage ? `#page=${targetPage}` : ''}`}
             title={paper.title}
             className="h-full w-full rounded-xl border border-border/60 bg-background"
           />

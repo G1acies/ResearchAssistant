@@ -1,6 +1,6 @@
-# ResearchAssistant Backend — 阶段一 + 阶段二 PDF
+# ResearchAssistant Backend — 阶段一 + 阶段二 PDF / RAG
 
-FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流式对话、停止生成，以及 PDF 论文库。
+FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流式对话、停止生成、PDF 论文库，以及带页码引用的 RAG。
 
 ## 已实现
 
@@ -38,6 +38,27 @@ FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流
   - 公式或公式密集段落会被识别并过滤，同时在 warnings 中提示数量
   - 残留的 `<sup>`/`<sub>`/`<br>` 等 HTML 标签会清理为纯文本
   - 扫描件会明确失败或产生 warning
+- RAG（阶段二）
+  - 解析完成后自动进入 `index_paper` 任务：结构感知父/子分块并写入 `chunk`
+  - 父块约 1200 tokens，子块约 400 tokens，重叠 60 tokens；按章节分组并保留页码
+  - 参考文献、公式、图内文字、作者/单位行不进入索引
+  - Embedding 配置 CRUD：OpenAI 兼容 `/embeddings`，API Key 加密存储
+  - 配置时自动调用测试请求并发现向量维度
+  - 混合检索：pgvector 余弦相似度 + PostgreSQL 全文/trigram，使用 RRF 融合
+  - 未配置 Embedding 时自动退化为全文检索
+  - 回答注入证据片段，消息保存结构化 `citations`（论文、页码、章节、原文片段）
+  - SSE 增加 `message.citations` 事件；`conversation.use_rag` 控制是否启用检索
+  - 支持单篇 `POST /api/papers/{id}/index` 与全部 `POST /api/papers/index-all`
+- 对话日志
+  - `run_log` 表记录每轮 Run 的 `run / rag / llm` 阶段事件
+  - RAG：查询、命中论文/页码/章节/分数、引用数量、Embedding 状态与耗时
+  - LLM：Provider、模型、历史消息数、系统提示长度、首 token 延迟、token 用量、输出长度
+  - 失败、额度不足、取消都会写入 error/warning 日志
+  - `GET /api/conversations/{id}/logs?limit=200` 返回最近日志
+  - 日志写入使用独立事务，不影响正常对话；删除会话时数据库日志级联删除
+  - 同时追加写入本地文件：`data/logs/conversations/{conversation_id}.log`
+  - 文件为纯文本，一行一个事件，包含时间、阶段、事件、Run、耗时、消息和 JSON payload
+  - 文件日志不自动轮转，也不随会话删除；需要时手动清理 `data/logs/`
 
 ## 本地运行
 
@@ -184,22 +205,55 @@ curl -X POST "$BASE/papers/<paper_id>/parse"
 curl "$BASE/papers/<paper_id>/document"
 curl "$BASE/papers/<paper_id>/markdown"
 
+# 建立 / 重建索引
+curl -X POST "$BASE/papers/<paper_id>/index"
+curl -X POST "$BASE/papers/index-all"
+
 # 删除论文、PDF 与解析产物
 curl -X DELETE "$BASE/papers/<paper_id>"
+
+# 查看会话的 RAG / LLM 调用日志
+curl "$BASE/conversations/<conversation_id>/logs?limit=200"
+```
+
+Embedding 配置：
+
+```bash
+# 新建时会真实调用 /embeddings，并自动记录向量维度
+curl -X POST "$BASE/embedding-configs" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "My Embedding",
+    "base_url": "https://api.openai.com/v1",
+    "api_key": "sk-...",
+    "model": "text-embedding-3-small",
+    "batch_size": 10
+  }'
+
+# 列表 / 测试 / 设默认 / 删除
+curl "$BASE/embedding-configs"
+curl -X POST "$BASE/embedding-configs/<config_id>/test"
+curl -X PATCH "$BASE/embedding-configs/<config_id>" \
+  -H 'Content-Type: application/json' -d '{"is_default": true}'
+curl -X DELETE "$BASE/embedding-configs/<config_id>"
 ```
 
 ## 数据与安全
 
-- 数据目录：`RA_DATA_DIR`，默认 `./data`
+- 数据目录：`RA_DATA_DIR`，默认仓库根目录 `data/`；相对路径按仓库根目录解析
 - PDF 存储：`data/files/projects/{project_id}/papers/{paper_id}/original.pdf`
 - 解析产物：同目录下的 `document.json`、`parsed.md`
+- 分块与向量：PostgreSQL `chunk`、`chunk_embedding`（pgvector）
 - 上传大小上限：`RA_MAX_PDF_SIZE_MB`，默认 100 MB
 - 解析上限：`RA_PARSE_MAX_PAGES` 默认 100 页，`RA_PARSE_TIMEOUT_SECONDS` 默认 60 秒，`RA_PARSE_CONCURRENCY` 默认 5
+- RAG 参数：`RA_CHUNK_*`、`RA_RAG_*`、`RA_EMBEDDING_TIMEOUT_SECONDS`
 - 加密密钥：`RA_SECRET_KEY`；未设置时自动生成 `data/secret.key`（权限 `0600`）
 - API Key 不会通过 API 回显，只返回 `sk-…abcd` 形式的掩码
 - 无用户认证，服务只能绑定 `127.0.0.1`
-- 当前已完成 PDF 上传与元数据管理；解析为 Markdown、分块、Embedding 尚未接入
-- `zhparser` / `pg_bigm` 延后到检索功能接入时再加
+- 当前向量检索使用精确扫描；数据量较大时再加按模型的 HNSW 部分索引
+- `run_log` 目前没有自动清理/保留策略，长期使用需要定期归档
+- Rerank、Collection/知识库分组和 RAG 评测集尚未接入
+- 中文全文检索暂无 `zhparser` / `pg_bigm`，主要依赖 pg_trgm 与向量检索
 
 ## 测试
 
@@ -218,6 +272,7 @@ PYTHONPATH=src uv run python tests/fake_provider.py
 ```
 
 将它配置成 `openai_compatible`，Base URL 填 `http://127.0.0.1:9999/v1`；或配置成 `anthropic`，Base URL 填 `http://127.0.0.1:9999`。
+同一个假服务也提供 `/v1/embeddings`，可用于 Embedding 配置和索引联调。
 
 ## 已知限制
 

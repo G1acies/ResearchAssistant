@@ -15,6 +15,8 @@ from ra_api.models import Conversation, Message, ProviderConfig, Run
 from ra_api.providers.base import ProviderError
 from ra_api.providers.registry import build_provider
 from ra_api.services.events import append_event
+from ra_api.services.rag import format_context_prompt, retrieve
+from ra_api.services.run_logs import preview, record_run_log
 from ra_api.services.run_manager import RunCancelled, run_manager
 
 logger = logging.getLogger(__name__)
@@ -76,6 +78,7 @@ class ChatService:
             run_manager.unregister(run_id)
 
     async def _run(self, run_id: UUID) -> None:
+        run_started = time.monotonic()
         async with SessionLocal() as session:
             run = await session.get(Run, run_id)
             if run is None:
@@ -134,17 +137,159 @@ class ChatService:
                 )
                 return
 
+            model_id = run.model_id or provider_config.model
+            await record_run_log(
+                run_id=run.id,
+                conversation_id=conversation.id,
+                stage="run",
+                event="run.started",
+                message="开始处理本轮对话",
+                payload={
+                    "provider": provider_config.name,
+                    "model": model_id,
+                    "use_rag": conversation.use_rag,
+                    "history_messages": len(history),
+                },
+            )
+
             try:
                 api_key = decrypt_api_key(provider_config.encrypted_api_key)
             except Exception as exc:
                 await self._fail_session(session, run, assistant, str(exc))
                 return
 
+            system_prompt = settings.system_prompt
+            rag_result = None
+            if conversation.use_rag:
+                rag_started = time.monotonic()
+                await record_run_log(
+                    run_id=run.id,
+                    conversation_id=conversation.id,
+                    stage="rag",
+                    event="rag.query",
+                    message="开始检索论文库",
+                    payload={"query": preview(history[-1]["content"], 500)},
+                )
+                try:
+                    rag_result = await retrieve(
+                        session,
+                        project_id=conversation.project_id,
+                        query=history[-1]["content"],
+                    )
+                    rag_duration = int((time.monotonic() - rag_started) * 1000)
+                    hits = [
+                        {
+                            "title": context.paper_title,
+                            "page": context.page_start,
+                            "page_end": context.page_end,
+                            "section": context.section_path,
+                            "score": round(context.score, 6),
+                            "quote": preview(context.quote, 240),
+                        }
+                        for context in rag_result.contexts
+                    ]
+                    await record_run_log(
+                        run_id=run.id,
+                        conversation_id=conversation.id,
+                        stage="rag",
+                        event="rag.result",
+                        message=(
+                            f"检索到 {len(rag_result.contexts)} 个上下文，"
+                            f"{len(rag_result.citations)} 条引用"
+                        ),
+                        payload={
+                            "indexed_papers": rag_result.indexed_papers,
+                            "contexts": len(rag_result.contexts),
+                            "citations": len(rag_result.citations),
+                            "used_embedding": rag_result.used_embedding,
+                            "embedding_error": rag_result.embedding_error,
+                            "hits": hits,
+                        },
+                        duration_ms=rag_duration,
+                        level="warning" if rag_result.embedding_error else "info",
+                    )
+                    if rag_result.contexts:
+                        system_prompt = (
+                            f"{settings.rag_system_prompt}\n\n"
+                            f"{format_context_prompt(rag_result.contexts)}"
+                        )
+                        assistant.citations = rag_result.citations
+                        await append_event(
+                            session,
+                            run_id=run.id,
+                            event_type="message.citations",
+                            payload={
+                                "message_id": str(assistant.id),
+                                "citations": rag_result.citations,
+                            },
+                        )
+                        await session.commit()
+                    elif rag_result.indexed_papers > 0:
+                        system_prompt = (
+                            f"{settings.rag_system_prompt}\n\n"
+                            f"{settings.rag_no_hits_note}"
+                        )
+                        await record_run_log(
+                            run_id=run.id,
+                            conversation_id=conversation.id,
+                            stage="rag",
+                            event="rag.no_hits",
+                            message="论文库中没有命中相关片段",
+                            payload={"indexed_papers": rag_result.indexed_papers},
+                        )
+                    else:
+                        await record_run_log(
+                            run_id=run.id,
+                            conversation_id=conversation.id,
+                            stage="rag",
+                            event="rag.empty_library",
+                            message="论文库中没有已索引内容",
+                        )
+                except Exception as exc:
+                    logger.exception("rag retrieval failed for run %s", run.id)
+                    await record_run_log(
+                        run_id=run.id,
+                        conversation_id=conversation.id,
+                        stage="rag",
+                        event="rag.error",
+                        level="error",
+                        message="论文库检索失败，已回退到普通对话",
+                        payload={"error": str(exc)},
+                        duration_ms=int((time.monotonic() - rag_started) * 1000),
+                    )
+            else:
+                await record_run_log(
+                    run_id=run.id,
+                    conversation_id=conversation.id,
+                    stage="rag",
+                    event="rag.skipped",
+                    message="本轮未启用论文库检索",
+                )
+
             provider = build_provider(
                 protocol=provider_config.protocol,
                 base_url=provider_config.base_url,
                 api_key=api_key,
-                model=run.model_id or provider_config.model,
+                model=model_id,
+            )
+
+            llm_started = time.monotonic()
+            await record_run_log(
+                run_id=run.id,
+                conversation_id=conversation.id,
+                stage="llm",
+                event="llm.request",
+                message=f"调用模型 {model_id}",
+                payload={
+                    "provider": provider_config.name,
+                    "protocol": provider_config.protocol,
+                    "model": model_id,
+                    "history_messages": len(history),
+                    "system_chars": len(system_prompt),
+                    "has_rag_context": bool(rag_result and rag_result.contexts),
+                    "citations": len(assistant.citations or []),
+                    "system_preview": preview(system_prompt, 1000),
+                },
             )
 
             run_id_value = run.id
@@ -152,6 +297,7 @@ class ChatService:
             usage_input: int | None = None
             usage_output: int | None = None
             buffer: list[str] = []
+            first_token_logged = False
             last_flush = time.monotonic()
 
             async def flush() -> None:
@@ -173,7 +319,7 @@ class ChatService:
             try:
                 async for chunk in provider.stream_chat(
                     history,
-                    system=settings.system_prompt,
+                    system=system_prompt,
                 ):
                     if run_manager.is_cancelled(run.id):
                         raise RunCancelled()
@@ -182,6 +328,18 @@ class ChatService:
                     if chunk.output_tokens is not None:
                         usage_output = chunk.output_tokens
                     if chunk.text:
+                        if not first_token_logged:
+                            first_token_logged = True
+                            await record_run_log(
+                                run_id=run.id,
+                                conversation_id=conversation.id,
+                                stage="llm",
+                                event="llm.first_token",
+                                message="收到模型首个文本片段",
+                                duration_ms=int(
+                                    (time.monotonic() - llm_started) * 1000
+                                ),
+                            )
                         buffer.append(chunk.text)
 
                     now = time.monotonic()
@@ -222,11 +380,53 @@ class ChatService:
                     payload={"run_id": str(run.id), "usage": usage},
                 )
                 await session.commit()
+
+                llm_duration = int((time.monotonic() - llm_started) * 1000)
+                run_duration = int((time.monotonic() - run_started) * 1000)
+                await record_run_log(
+                    run_id=run.id,
+                    conversation_id=conversation.id,
+                    stage="llm",
+                    event="llm.completed",
+                    message="模型回复完成",
+                    payload={
+                        "model": model_id,
+                        "usage": usage,
+                        "output_chars": len(assistant.content),
+                    },
+                    duration_ms=llm_duration,
+                )
+                await record_run_log(
+                    run_id=run.id,
+                    conversation_id=conversation.id,
+                    stage="run",
+                    event="run.completed",
+                    message="本轮对话完成",
+                    payload={
+                        "usage": usage,
+                        "citations": len(assistant.citations or []),
+                    },
+                    duration_ms=run_duration,
+                )
             except RunCancelled:
                 await session.rollback()
                 return
             except ProviderError as exc:
                 await session.rollback()
+                await record_run_log(
+                    run_id=run_id_value,
+                    conversation_id=conversation.id,
+                    stage="llm",
+                    event="llm.error",
+                    message="模型调用失败",
+                    level="error",
+                    payload={
+                        "error": exc.message,
+                        "code": exc.code,
+                        "retryable": exc.retryable,
+                    },
+                    duration_ms=int((time.monotonic() - llm_started) * 1000),
+                )
                 await self._fail_run(run_id_value, assistant_id_value, exc.message)
             except asyncio.CancelledError:
                 await session.rollback()
@@ -238,6 +438,16 @@ class ChatService:
                     message = "模型调用失败：无法连接 Provider，请检查 Base URL 与网络。"
                 else:
                     message = f"模型调用失败：{exc}"
+                await record_run_log(
+                    run_id=run_id_value,
+                    conversation_id=conversation.id,
+                    stage="llm",
+                    event="llm.error",
+                    message="模型调用失败",
+                    level="error",
+                    payload={"error": message},
+                    duration_ms=int((time.monotonic() - llm_started) * 1000),
+                )
                 await self._fail_run(run_id_value, assistant_id_value, message)
 
     async def _fail_session(
@@ -261,6 +471,15 @@ class ChatService:
             payload={"run_id": str(run.id), "error": message},
         )
         await session.commit()
+        await record_run_log(
+            run_id=run.id,
+            conversation_id=run.conversation_id,
+            stage="run",
+            event="run.failed",
+            level="error",
+            message=message[:500],
+            payload={"error": message},
+        )
 
     async def _fail_run(self, run_id: UUID, assistant_id: UUID | None, message: str) -> None:
         async with SessionLocal() as session:
@@ -292,6 +511,15 @@ class ChatService:
                 payload={"run_id": str(run.id), "error": message},
             )
             await session.commit()
+            await record_run_log(
+                run_id=run.id,
+                conversation_id=run.conversation_id,
+                stage="run",
+                event="run.failed",
+                level="error",
+                message=message[:500],
+                payload={"error": message},
+            )
 
     async def _mark_failed(self, run_id: UUID, message: str) -> None:
         async with SessionLocal() as session:
@@ -318,6 +546,15 @@ class ChatService:
                 payload={"run_id": str(run.id), "error": message},
             )
             await session.commit()
+            await record_run_log(
+                run_id=run.id,
+                conversation_id=run.conversation_id,
+                stage="run",
+                event="run.failed",
+                level="error",
+                message=message[:500],
+                payload={"error": message},
+            )
 
 
 chat_service = ChatService()

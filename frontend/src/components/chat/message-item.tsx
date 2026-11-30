@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { Check, Copy, RotateCcw, Sparkles, UserRound } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatClock, formatCompactNumber } from '@/lib/utils'
@@ -122,16 +123,43 @@ export function MessageItem({ message, modelLabel, isStreaming, onRetry }: Messa
 
         {message.citations && message.citations.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {message.citations.map((citation, index) => (
-              <span
-                key={citation.id}
-                className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-card/50 px-2 py-1 text-[10px] text-muted-foreground"
-              >
-                <span className="font-medium text-primary">[{index + 1}]</span>
-                {citation.title}
-                {citation.page ? ` · p.${citation.page}` : ''}
-              </span>
-            ))}
+            {message.citations.map((citation, index) => {
+              const href =
+                citation.href ??
+                (citation.paperId
+                  ? `/papers/${citation.paperId}?page=${citation.page ?? 1}`
+                  : null)
+              const label = (
+                <>
+                  <span className="font-medium text-primary">[{index + 1}]</span>
+                  <span className="max-w-[220px] truncate">{citation.title}</span>
+                  {citation.page ? (
+                    <span className="shrink-0 text-muted-foreground/60">
+                      · p.{citation.page}
+                      {citation.pageEnd && citation.pageEnd !== citation.page
+                        ? `-${citation.pageEnd}`
+                        : ''}
+                    </span>
+                  ) : null}
+                </>
+              )
+              const className =
+                'inline-flex items-center gap-1 rounded-full border border-border/60 bg-card/50 px-2 py-1 text-[10px] text-muted-foreground transition-colors'
+              return href ? (
+                <Link
+                  key={citation.id}
+                  to={href}
+                  title={citation.quote ?? citation.title}
+                  className={`${className} hover:border-border hover:bg-accent/50 hover:text-foreground`}
+                >
+                  {label}
+                </Link>
+              ) : (
+                <span key={citation.id} className={className} title={citation.quote}>
+                  {label}
+                </span>
+              )
+            })}
           </div>
         ) : null}
 
@@ -145,7 +173,7 @@ export function MessageItem({ message, modelLabel, isStreaming, onRetry }: Messa
               </>
             ) : null}
             <span>·</span>
-            <span>阶段一 · SSE 流式</span>
+            <span>{message.citations?.length ? 'RAG · 带引用' : 'SSE 流式'}</span>
           </div>
         ) : null}
       </div>

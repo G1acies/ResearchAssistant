@@ -14,6 +14,7 @@ from ra_api.db import get_session
 from ra_api.models import FileObject, Paper, Task
 from ra_api.parsers.pdf_info import PdfInfoError, inspect_pdf
 from ra_api.schemas import PaperOut, PaperUpdate
+from ra_api.services.indexer import build_index_task
 from ra_api.services.parse_queue import build_parse_task, enqueue_parse
 from ra_api.services.storage import (
     StorageError,
@@ -35,10 +36,16 @@ router = APIRouter(prefix="/papers", tags=["papers"])
 def paper_out(paper: Paper, pdf_file: FileObject | None) -> PaperOut:
     metadata = paper.metadata_json or {}
     page_count = metadata.get("page_count")
-    parse_meta = metadata.get("parse") or {}
+    parse_meta = metadata.get("parse")
+    if not isinstance(parse_meta, dict):
+        parse_meta = {}
     warnings = parse_meta.get("warnings") or []
     if not isinstance(warnings, list):
         warnings = []
+    index_meta = metadata.get("index")
+    if not isinstance(index_meta, dict):
+        index_meta = {}
+    chunk_count = index_meta.get("children")
     return PaperOut(
         id=paper.id,
         title=paper.title,
@@ -53,6 +60,9 @@ def paper_out(paper: Paper, pdf_file: FileObject | None) -> PaperOut:
         parse_error=paper.parse_error,
         parsed_at=paper.parsed_at,
         parse_warnings=[str(item) for item in warnings],
+        index_error=paper.index_error,
+        indexed_at=paper.indexed_at,
+        chunk_count=chunk_count if isinstance(chunk_count, int) else None,
         file_id=pdf_file.id if pdf_file else None,
         file_size=pdf_file.size if pdf_file else 0,
         original_name=pdf_file.original_name if pdf_file else "",
@@ -207,8 +217,94 @@ async def start_parse(
     paper, pdf_file = await paper_or_404(session, paper_id, project.id)
     if pdf_file is None:
         raise HTTPException(status_code=400, detail="这篇论文没有关联的 PDF")
+    active_index = await session.scalar(
+        select(Task.id)
+        .where(
+            Task.type == "index_paper",
+            Task.status.in_(("queued", "running")),
+            Task.payload["paper_id"].astext == str(paper.id),
+        )
+        .limit(1)
+    )
+    if active_index is not None:
+        raise HTTPException(status_code=409, detail="论文正在建立索引，请稍后再重新解析")
     await enqueue_parse(session, paper)
     await session.refresh(paper)
+    return paper_out(paper, pdf_file)
+
+
+@router.post("/index-all", response_model=dict[str, int], status_code=202)
+async def index_all_papers(
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, int]:
+    project = await default_project(session)
+    papers = (
+        await session.scalars(
+            select(Paper).where(
+                Paper.project_id == project.id,
+                Paper.parsed_at.is_not(None),
+            )
+        )
+    ).all()
+    active_tasks = (
+        await session.scalars(
+            select(Task).where(
+                Task.project_id == project.id,
+                Task.type == "index_paper",
+                Task.status.in_(("queued", "running")),
+            )
+        )
+    ).all()
+    active_ids = {
+        str((task.payload or {}).get("paper_id"))
+        for task in active_tasks
+        if (task.payload or {}).get("paper_id")
+    }
+
+    queued = 0
+    for paper in papers:
+        if str(paper.id) in active_ids:
+            continue
+        document_path = paper_parse_path(project.id, paper.id, "document.json")
+        if not document_path.is_file():
+            continue
+        session.add(build_index_task(project.id, paper.id))
+        paper.status = "chunking"
+        paper.index_error = None
+        queued += 1
+
+    await session.commit()
+    return {"queued": queued}
+
+
+@router.post("/{paper_id}/index", response_model=PaperOut, status_code=202)
+async def start_index(
+    paper_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> PaperOut:
+    project = await default_project(session)
+    paper, pdf_file = await paper_or_404(session, paper_id, project.id)
+    if paper.status == "parsing":
+        raise HTTPException(status_code=409, detail="论文仍在解析，请稍后再建立索引")
+    document_path = paper_parse_path(project.id, paper.id, "document.json")
+    if not document_path.is_file():
+        raise HTTPException(status_code=400, detail="论文尚未解析，无法建立索引")
+
+    existing = await session.scalar(
+        select(Task)
+        .where(
+            Task.type == "index_paper",
+            Task.status.in_(("queued", "running")),
+            Task.payload["paper_id"].astext == str(paper.id),
+        )
+        .limit(1)
+    )
+    if existing is None:
+        session.add(build_index_task(project.id, paper.id))
+        paper.status = "chunking"
+        paper.index_error = None
+        await session.commit()
+        await session.refresh(paper)
     return paper_out(paper, pdf_file)
 
 
@@ -304,7 +400,7 @@ async def delete_paper(
 
     await session.execute(
         delete(Task).where(
-            Task.type == "parse_paper",
+            Task.type.in_(("parse_paper", "index_paper")),
             Task.payload["paper_id"].astext == str(paper.id),
         )
     )

@@ -22,6 +22,8 @@ interface PaperState {
   loadPapers: () => Promise<void>
   uploadFiles: (files: File[]) => Promise<UploadResult>
   parsePaper: (id: string) => Promise<void>
+  indexPaper: (id: string) => Promise<void>
+  indexAll: () => Promise<number>
   renamePaper: (id: string, title: string) => Promise<void>
   deletePaper: (id: string) => Promise<void>
   clearError: () => void
@@ -106,6 +108,29 @@ export const usePaperStore = create<PaperState>((set, get) => ({
       }))
     } catch (error) {
       set({ error: messageOf(error, '解析启动失败') })
+      throw error
+    }
+  },
+
+  indexPaper: async (id) => {
+    try {
+      const paper = await papersApi.index(id)
+      set((state) => ({
+        papers: state.papers.map((item) => (item.id === id ? paper : item)),
+      }))
+    } catch (error) {
+      set({ error: messageOf(error, '索引启动失败') })
+      throw error
+    }
+  },
+
+  indexAll: async () => {
+    try {
+      const result = await papersApi.indexAll()
+      await get().loadPapers()
+      return result.queued
+    } catch (error) {
+      set({ error: messageOf(error, '批量索引失败') })
       throw error
     }
   },

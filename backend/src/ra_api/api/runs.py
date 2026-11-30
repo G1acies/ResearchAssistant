@@ -11,6 +11,7 @@ from ra_api.db import SessionLocal
 from ra_api.models import Message, Run, RunEvent
 from ra_api.schemas import RunOut
 from ra_api.services.events import TERMINAL_RUN_STATUSES, append_event, format_sse
+from ra_api.services.run_logs import record_run_log
 from ra_api.services.run_manager import run_manager
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -117,5 +118,13 @@ async def cancel_run(run_id: UUID) -> RunOut:
             payload={"run_id": str(run.id), "reason": "user"},
         )
         await session.commit()
+        await record_run_log(
+            run_id=run.id,
+            conversation_id=run.conversation_id,
+            stage="run",
+            event="run.cancelled",
+            level="warning",
+            message="用户取消了本轮生成",
+        )
         await session.refresh(run)
         return RunOut.model_validate(run)

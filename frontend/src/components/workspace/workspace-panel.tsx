@@ -9,10 +9,12 @@ import {
   PanelRight,
   PanelRightClose,
   Quote,
+  ScrollText,
   Sparkles,
   TerminalSquare,
 } from 'lucide-react'
 import { useParams } from 'react-router-dom'
+import { LogsPanel } from '@/components/workspace/logs-panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -29,10 +31,11 @@ import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
 
-type WorkspaceTab = 'context' | 'files' | 'runs' | 'citations'
+type WorkspaceTab = 'context' | 'logs' | 'files' | 'runs' | 'citations'
 
 const TABS: Array<{ id: WorkspaceTab; label: string; icon: typeof Brain; phase?: string }> = [
   { id: 'context', label: '上下文', icon: Brain },
+  { id: 'logs', label: '日志', icon: ScrollText },
   { id: 'files', label: '文件', icon: FileCode2, phase: '阶段三' },
   { id: 'runs', label: '运行', icon: TerminalSquare, phase: '阶段三' },
   { id: 'citations', label: '引用', icon: Quote, phase: '阶段二' },
@@ -71,9 +74,22 @@ export function WorkspacePanel() {
   const conversation = conversations.find((item) => item.id === conversationId)
   const model = getModelOption(conversation?.modelId ?? selectedModelId, provider)
 
+  const citationCount = useMemo(() => {
+    const messages = conversation?.messages ?? []
+    const withCitations = [...messages]
+      .reverse()
+      .find((message) => message.role === 'assistant' && message.citations?.length)
+    return withCitations?.citations?.length ?? 0
+  }, [conversation])
+
   const contextRows = CONTEXT_ROWS.map((row) => ({
     ...row,
-    value: row.label === '论文库' ? `${paperCount} 篇` : row.value,
+    value:
+      row.label === '论文库'
+        ? `${paperCount} 篇`
+        : row.label === '引用'
+          ? `${citationCount} 条`
+          : row.value,
   }))
 
   const stats = useMemo(() => {
@@ -111,7 +127,7 @@ export function WorkspacePanel() {
         </Button>
       </div>
 
-      <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-border/60 p-2">
+      <div className="grid shrink-0 grid-cols-5 gap-1 border-b border-border/60 p-2">
         {TABS.map((item) => (
           <button
             key={item.id}
@@ -276,7 +292,7 @@ export function WorkspacePanel() {
               </div>
               <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground/75">
                 消息保存到 PostgreSQL，回复由你配置的 Provider 通过 SSE 流式返回。论文 PDF
-                保存在本地文件系统；解析、检索与工具执行将在后续步骤接入。
+                保存在本地文件系统；解析与检索已接入，工具执行将在后续步骤接入。
               </p>
               <Button
                 variant="outline"
@@ -288,6 +304,8 @@ export function WorkspacePanel() {
               </Button>
             </section>
           </div>
+        ) : tab === 'logs' ? (
+          <LogsPanel conversationId={conversationId} />
         ) : (
           <WorkspacePlaceholder tab={tab} />
         )}
@@ -305,7 +323,11 @@ function Stat({ label, value }: { label: string; value: string }) {
   )
 }
 
-function WorkspacePlaceholder({ tab }: { tab: Exclude<WorkspaceTab, 'context'> }) {
+function WorkspacePlaceholder({
+  tab,
+}: {
+  tab: Exclude<WorkspaceTab, 'context' | 'logs'>
+}) {
   const config = {
     files: {
       icon: FileCode2,

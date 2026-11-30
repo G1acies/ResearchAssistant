@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Loader2, MessageSquareDashed, Plus } from 'lucide-react'
+import { AlertCircle, Loader2, MessageSquareDashed, Plus, Sparkles } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Composer } from '@/components/chat/composer'
 import { EmptyState } from '@/components/chat/empty-state'
@@ -15,6 +15,7 @@ import { getModelOption } from '@/lib/models'
 import { openRunStream } from '@/lib/run-stream'
 import { isNearBottom } from '@/lib/utils'
 import { useChatStore } from '@/stores/chat-store'
+import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useStreamingStore } from '@/stores/streaming-store'
 import { useUiStore } from '@/stores/ui-store'
@@ -32,6 +33,7 @@ export function ChatView() {
   const [input, setInput] = useState('')
   const [sendError, setSendError] = useState<string | null>(null)
   const [streamNotice, setStreamNotice] = useState<string | null>(null)
+  const [draftUseRag, setDraftUseRag] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const closeStreamRef = useRef<(() => void) | null>(null)
@@ -41,7 +43,11 @@ export function ChatView() {
   const createConversation = useChatStore((state) => state.createConversation)
   const deleteConversation = useChatStore((state) => state.deleteConversation)
   const loadConversation = useChatStore((state) => state.loadConversation)
+  const setConversationUseRag = useChatStore((state) => state.setConversationUseRag)
+  const setConversationModel = useChatStore((state) => state.setConversationModel)
   const loadConversations = useChatStore((state) => state.loadConversations)
+  const papers = usePaperStore((state) => state.papers)
+  const loadPapers = usePaperStore((state) => state.loadPapers)
   const addMessage = useChatStore((state) => state.addMessage)
   const updateMessage = useChatStore((state) => state.updateMessage)
   const appendMessageContent = useChatStore((state) => state.appendMessageContent)
@@ -57,6 +63,11 @@ export function ChatView() {
 
   const conversation = conversations.find((item) => item.id === conversationId)
   const messages = conversation?.messages ?? []
+  const ragAvailable = papers.some(
+    (paper) => paper.status === 'ready' || paper.status === 'chunked',
+  )
+  const useRag = conversation?.useRag ?? draftUseRag
+  const modelUnconfirmed = Boolean(conversation && !conversation.modelConfirmed)
   const isStreaming = streamingConversationId === conversation?.id
   const isOtherStreaming = Boolean(
     streamingConversationId && streamingConversationId !== conversation?.id,
@@ -68,6 +79,7 @@ export function ChatView() {
   const sendModelId = conversation?.modelId ?? selectedModelId
   const activeModelId = sendModelId
   const activeModel = getModelOption(activeModelId, sendProvider)
+  const currentModel = activeModel
   const lastMessage = messages.at(-1)
   const lastContentLength = lastMessage?.content.length ?? 0
   const isLoadingConversation =
@@ -80,6 +92,22 @@ export function ChatView() {
     if (streamingConversationId === conversationId) return
     void loadConversation(conversationId)
   }, [conversationId, streamingConversationId, loadConversation])
+
+  useEffect(() => {
+    void loadPapers()
+  }, [conversationId, loadPapers])
+
+  const indexingPapers = papers.some(
+    (paper) => paper.status === 'chunking' || paper.status === 'embedding',
+  )
+
+  useEffect(() => {
+    if (!indexingPapers) return
+    const timer = window.setInterval(() => {
+      void loadPapers()
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [indexingPapers, loadPapers])
 
   useEffect(() => {
     stickToBottom.current = true
@@ -117,6 +145,9 @@ export function ChatView() {
       onDelta: (delta, messageId) => {
         setStreamNotice(null)
         appendMessageContent(targetConversationId, messageId, delta)
+      },
+      onCitations: (citations, messageId) => {
+        updateMessage(targetConversationId, messageId, { citations })
       },
       onCompleted: (usage) => {
         updateMessage(targetConversationId, assistant.id, {
@@ -163,6 +194,10 @@ export function ChatView() {
       setSendError('另一个会话正在生成回复，请先等待或停止该会话。')
       return
     }
+    if (modelUnconfirmed) {
+      setSendError('请先确认本会话使用的模型。')
+      return
+    }
 
     setSendError(null)
     setStreamNotice(null)
@@ -174,6 +209,7 @@ export function ChatView() {
         targetId = await createConversation({
           modelId: selectedModelId,
           providerConfigId: provider?.id ?? null,
+          useRag,
         })
         createdNew = true
       }
@@ -201,6 +237,29 @@ export function ChatView() {
         void deleteConversation(targetId)
       }
       setSendError(messageOf(error))
+    }
+  }
+
+  async function confirmModel(providerId: string, modelId: string) {
+    if (!conversation) return
+    if (!providerId || !modelId) {
+      setSendError('请先在设置中配置模型 Provider。')
+      openSettings()
+      return
+    }
+    try {
+      await setConversationModel(conversation.id, providerId, modelId)
+      setSendError(null)
+    } catch {
+      // The store surfaces the error in the app shell.
+    }
+  }
+
+  function handleToggleRag() {
+    if (conversation) {
+      void setConversationUseRag(conversation.id, !useRag)
+    } else {
+      setDraftUseRag((value) => !value)
     }
   }
 
@@ -284,6 +343,7 @@ export function ChatView() {
                 const id = await createConversation({
                   modelId: selectedModelId,
                   providerConfigId: provider?.id ?? null,
+                  useRag: draftUseRag,
                 })
                 navigate(`/c/${id}`, { replace: true })
               } catch {
@@ -303,12 +363,14 @@ export function ChatView() {
   }
 
   const hasMessages = messages.length > 0
-  const composerDisabled = !sendProvider || isOtherStreaming
+  const composerDisabled = !sendProvider || isOtherStreaming || modelUnconfirmed
   const composerHint = !sendProvider
     ? '请先在设置中配置模型 Provider。'
-    : isOtherStreaming
-      ? '另一个会话正在生成回复，请先等待或停止。'
-      : undefined
+    : modelUnconfirmed
+      ? '请先确认本会话使用的模型。'
+      : isOtherStreaming
+        ? '另一个会话正在生成回复，请先等待或停止。'
+        : undefined
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -373,6 +435,63 @@ export function ChatView() {
         </div>
       ) : null}
 
+      {modelUnconfirmed && conversation ? (
+        <div className="mx-auto w-full max-w-3xl px-3 sm:px-6">
+          <div className="rounded-xl border border-border/70 bg-muted/45 px-3 py-2.5">
+            <div className="flex items-start gap-2">
+              <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium">请确认本会话使用的模型</p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground/70">
+                  当前保存：{currentModel.label}
+                  {sendProvider ? ` · ${sendProvider.name}` : ''}
+                  {sendProvider && sendProvider.model !== currentModel.id
+                    ? `；Provider 当前模型：${sendProvider.model}`
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5 pl-[22px]">
+              {sendProvider && sendProvider.model !== currentModel.id ? (
+                <Button
+                  size="sm"
+                  className="h-7 text-[10.5px]"
+                  onClick={() => {
+                    void confirmModel(sendProvider.id, sendProvider.model)
+                  }}
+                >
+                  使用 {sendProvider.model}
+                </Button>
+              ) : null}
+              {sendProvider ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[10.5px]"
+                  onClick={() => {
+                    void confirmModel(
+                      sendProvider.id,
+                      conversation.modelId ?? sendProvider.model,
+                    )
+                  }}
+                >
+                  保留 {currentModel.shortLabel}
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[10.5px]"
+                  onClick={openSettings}
+                >
+                  配置模型 Provider
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <Composer
         value={input}
         onChange={setInput}
@@ -383,6 +502,9 @@ export function ChatView() {
         isStreaming={isStreaming}
         disabled={composerDisabled}
         disabledHint={composerHint}
+        useRag={useRag}
+        ragAvailable={ragAvailable}
+        onToggleRag={handleToggleRag}
         placeholder={
           hasMessages
             ? '继续追问，或让 Agent 展开某一步…'

@@ -1,3 +1,4 @@
+import json
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -146,10 +147,61 @@ def provider_error_from_response(
     provider_name: str,
 ) -> ProviderError:
     excerpt = body.strip().replace("\n", " ")[:500]
+    message, code = _extract_error(body)
+    lowered = f"{message} {excerpt}".lower()
+
+    if code in {"insufficient_quota", "arrearage"} or any(
+        token in lowered
+        for token in (
+            "free quota exhausted",
+            "insufficient quota",
+            "insufficient_quota",
+            "余额不足",
+            "arrearage",
+        )
+    ):
+        return ProviderError(
+            "模型额度不足或免费额度已用尽。请在服务商控制台充值、关闭"
+            "“仅使用免费额度”，或在当前会话切换到其他模型。",
+            code="insufficient_quota",
+            status_code=402,
+            retryable=False,
+        )
+
+    if status_code == 404 and "model" in lowered:
+        return ProviderError(
+            f"模型不存在或当前 API Key 无权访问：{message or excerpt}",
+            code="model_not_found",
+            status_code=404,
+            retryable=False,
+        )
+
     retryable = status_code in (408, 409, 429, 500, 502, 503, 504)
     return ProviderError(
-        f"{provider_name} 请求失败（HTTP {status_code}）：{excerpt or '无响应内容'}",
-        code="provider_http_error",
+        f"{provider_name} 请求失败（HTTP {status_code}）："
+        f"{message or excerpt or '无响应内容'}",
+        code=code or "provider_http_error",
         status_code=502,
         retryable=retryable,
     )
+
+
+def _extract_error(body: str) -> tuple[str, str]:
+    try:
+        payload = json.loads(body)
+    except (TypeError, ValueError):
+        return "", ""
+    if not isinstance(payload, dict):
+        return "", ""
+
+    error = payload.get("error")
+    if isinstance(error, dict):
+        message = str(error.get("message") or error.get("detail") or "")
+        code = str(error.get("code") or error.get("type") or "")
+        return message, code
+    if isinstance(error, str):
+        return error, ""
+
+    message = payload.get("message") or payload.get("detail") or ""
+    code = payload.get("code") or ""
+    return str(message), str(code)

@@ -1,8 +1,8 @@
-# ResearchAssistant Frontend — 阶段一 + 阶段二 PDF
+# ResearchAssistant Frontend — 阶段一 + 阶段二 PDF / RAG
 
 React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 
-阶段一（应用骨架）已完整接入后端；阶段二已加入 PDF 论文库。
+阶段一（应用骨架）已完整接入后端；阶段二已加入 PDF 论文库、异步解析与带引用 RAG。
 
 ## 已实现
 
@@ -19,6 +19,10 @@ React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 - PDF / Markdown 双视图：Markdown 按页展示，显示解析警告
 - 图形内部的坐标轴、图例、节点文字会被过滤，题注与正文保留
 - 首页作者/单位行与公式密集段落会被过滤；过滤数量显示为解析警告
+- 论文索引：建立/重建索引、批量重建、解析与索引状态轮询
+- Embedding 设置：OpenAI 兼容 `/embeddings`、连接测试、默认配置、维度与批量大小
+- RAG：输入框「论文库」开关；回答带可点击引用，跳转到 PDF 对应页
+- 工作区「日志」：按 Run 展示 RAG 检索、LLM 请求、首 token、用量、失败与取消，支持展开 payload
 - 主题：默认浅色，支持深色；整体为黑白灰配色
 - 响应式侧边栏与工作区占位面板（文件 / 运行 / 引用，标注后续阶段）
 
@@ -62,9 +66,13 @@ pnpm build
 - 前端只持久化主题、工作区开关、选中的 Provider 与模型。
 - 停止生成会调用后端 `/api/runs/{run_id}/cancel`；重试会调用后端 retry 接口，替换原助手消息。
 - PDF 由 `src/stores/paper-store.ts` 管理；上传走 multipart，阅读器通过后端文件接口加载。
-- 解析在后台执行，前端每 2 秒轮询列表或详情，直到状态离开 `parsing`。
+- 解析与索引在后台执行，前端每 2 秒轮询列表或详情，直到状态稳定。
 - `parsed.md` 中的 `<!-- page: N -->` 标记由前端拆分为按页展示。
-- 分块、检索与引用尚未接入。
+- Embedding 配置由 `src/stores/embedding-store.ts` 管理；API Key 只显示掩码。
+- RAG 开关保存在会话级 `use_rag`；引用通过 `message.citations` SSE 事件和消息持久化返回。
+- 点击引用打开 `/papers/{id}?page=N`，阅读器通过 PDF `#page=N` 定位。
+- 「日志」面板每 3 秒轮询 `/api/conversations/{id}/logs`，按 Run 分组展示。
+- Rerank、Collection 分组与 RAG 评测界面尚未接入。
 
 ## 浏览器冒烟测试
 

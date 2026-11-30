@@ -2,7 +2,7 @@
 
 研究工作台：论文库 + 带引用的 RAG + 代码实验 Agent + 持久多轮对话。
 
-当前进度：**阶段二（论文与 RAG）进行中**。阶段一已完整打通 Provider 配置、会话/消息持久化、SSE 流式对话、停止与重试；阶段二已支持 PDF 上传、论文库、内置阅读器与异步 Markdown 解析，分块/检索待接入。
+当前进度：**阶段二（论文与 RAG）核心链路已打通**。PDF 上传、异步解析、结构感知分块、Embedding 配置、pgvector/全文混合检索与带页码引用均已接入。
 
 ## 目录
 
@@ -97,12 +97,16 @@ pnpm dev
 - 论文库：PDF 批量上传（拖拽）、SHA-256 去重、文件存储、元数据列表、内置 PDF 阅读器、重命名与删除
 - 异步解析：上传后后台任务队列解析为结构化 `document.json` 与 `parsed.md`，5 并发、60 秒超时、最多 100 页；支持失败重试与重新解析
 - 阅读器支持 PDF / Markdown 双视图，Markdown 按页展示
+- RAG：结构感知父/子分块、OpenAI 兼容 Embedding API、pgvector 向量检索 + PostgreSQL 全文/trigram 检索、RRF 融合
+- 回答带页码、章节和原文片段引用，点击引用可跳转到 PDF 对应页
+- 未配置 Embedding 时自动退化为全文检索；切换模型后可在论文库或设置中重建全部索引
+- 对话日志：记录每轮 RAG 检索、LLM 请求、首 token 延迟、用量、失败与取消；可在工作区「日志」查看，同时按对话写入 `data/logs/conversations/*.log`
 - 支持 Anthropic Messages API 与 OpenAI Chat Completions 兼容协议
 - 无用户认证，服务只绑定本机回环地址
 
 ## 下一步
 
-1. 阶段二续：结构感知分块、Embedding、混合检索、带页码引用（PDF 上传与解析已完成）
+1. 阶段二续：Rerank 引导配置、RAG 评测集、Collection/知识库分组
 2. 阶段三：Tool Registry、Docker Sandbox、代码修改与实验运行
 3. 阶段四：Project State、Task State、暂停/恢复、HITL、论文-实验同步、长期记忆
 

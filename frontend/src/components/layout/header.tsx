@@ -1,6 +1,5 @@
 import { Menu, PanelRight, Settings2, Sparkles } from 'lucide-react'
 import { useLocation, useParams } from 'react-router-dom'
-import { ModelSelector } from '@/components/chat/model-selector'
 import { Brand } from '@/components/layout/brand'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -61,8 +60,6 @@ export function Header() {
         <Sparkles className="size-3" />
         {isPapers ? '阶段二 · 论文库' : '阶段二 · 后端'}
       </Badge>
-
-      {!isPapers ? <ModelSelector /> : null}
 
       {!isPapers ? (
         <Tooltip>

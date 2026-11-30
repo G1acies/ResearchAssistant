@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BookOpen,
   ChevronRight,
+  Database,
   Download,
   FileText,
   Loader2,
@@ -44,6 +45,7 @@ const STATUS_LABELS: Record<string, string> = {
   parsing: '解析中',
   parsed: '已解析',
   chunking: '分块中',
+  chunked: '已分块',
   embedding: '索引中',
   ready: '可检索',
   failed: '处理失败',
@@ -60,6 +62,7 @@ function metaLabel(paper: PaperInfo) {
   if (paper.year) parts.push(String(paper.year))
   if (paper.venue) parts.push(paper.venue)
   if (paper.page_count) parts.push(`${paper.page_count} 页`)
+  if (paper.chunk_count) parts.push(`${paper.chunk_count} 个片段`)
   parts.push(formatFileSize(paper.file_size))
   parts.push(`${formatRelativeTime(Date.parse(paper.created_at))}上传`)
   return parts.join(' · ')
@@ -89,6 +92,8 @@ export function PaperLibraryView() {
   const loadPapers = usePaperStore((state) => state.loadPapers)
   const uploadFiles = usePaperStore((state) => state.uploadFiles)
   const parsePaper = usePaperStore((state) => state.parsePaper)
+  const indexPaper = usePaperStore((state) => state.indexPaper)
+  const indexAll = usePaperStore((state) => state.indexAll)
   const renamePaper = usePaperStore((state) => state.renamePaper)
   const deletePaper = usePaperStore((state) => state.deletePaper)
   const clearError = usePaperStore((state) => state.clearError)
@@ -99,8 +104,8 @@ export function PaperLibraryView() {
   }, [loadPapers])
 
   useEffect(() => {
-    const parsing = papers.some(
-      (paper) => paper.status === 'parsing' || paper.status === 'uploaded',
+    const parsing = papers.some((paper) =>
+      ['parsing', 'uploaded', 'chunking', 'embedding'].includes(paper.status),
     )
     if (!parsing) return
     const timer = window.setInterval(() => {
@@ -149,6 +154,29 @@ export function PaperLibraryView() {
     }
   }
 
+  async function handleIndex(paper: PaperInfo) {
+    try {
+      await indexPaper(paper.id)
+    } catch {
+      // The store surfaces the error in the page banner.
+    }
+  }
+
+  async function handleIndexAll() {
+    if (
+      !window.confirm(
+        `为 ${papers.filter((paper) => paper.parsed_at).length} 篇已解析论文重建索引？已完成索引的论文也会重新向量化。`,
+      )
+    ) {
+      return
+    }
+    try {
+      await indexAll()
+    } catch {
+      // The store surfaces the error in the page banner.
+    }
+  }
+
   async function handleDelete(paper: PaperInfo) {
     if (!window.confirm(`确认删除《${paper.title}》？PDF 文件会一并删除，此操作不可撤销。`)) {
       return
@@ -176,8 +204,8 @@ export function PaperLibraryView() {
               </Badge>
             </div>
             <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground/70">
-              管理 PDF 原文与论文元数据。上传后自动在后台解析为 Markdown
-              与页码结构，分块与检索将在后续步骤接入。
+              管理 PDF 原文与论文元数据。上传后自动解析、分块并建立检索索引；
+              未配置 Embedding 时使用全文检索。
             </p>
           </div>
 
@@ -192,6 +220,16 @@ export function PaperLibraryView() {
                 aria-label="搜索论文"
               />
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden h-8 shrink-0 gap-1.5 lg:flex"
+              onClick={() => void handleIndexAll()}
+              disabled={uploading !== null || !papers.some((paper) => paper.parsed_at)}
+            >
+              <Database className="size-3.5" />
+              重建索引
+            </Button>
             <Button
               size="sm"
               className="h-8 shrink-0 gap-1.5"
@@ -340,6 +378,7 @@ export function PaperLibraryView() {
                   paper={paper}
                   onOpen={() => navigate(`/papers/${paper.id}`)}
                   onParse={() => void handleParse(paper)}
+                  onIndex={() => void handleIndex(paper)}
                   onRename={() => openRename(paper)}
                   onDownload={() => downloadPaper(paper)}
                   onDelete={() => void handleDelete(paper)}
@@ -391,13 +430,24 @@ interface PaperRowProps {
   paper: PaperInfo
   onOpen: () => void
   onParse: () => void
+  onIndex: () => void
   onRename: () => void
   onDownload: () => void
   onDelete: () => void
 }
 
-function PaperRow({ paper, onOpen, onParse, onRename, onDownload, onDelete }: PaperRowProps) {
+function PaperRow({
+  paper,
+  onOpen,
+  onParse,
+  onIndex,
+  onRename,
+  onDownload,
+  onDelete,
+}: PaperRowProps) {
   const statusLabel = STATUS_LABELS[paper.status] ?? paper.status
+  const busy = ['parsing', 'chunking', 'embedding'].includes(paper.status)
+  const errorText = paper.parse_error ?? paper.index_error
 
   return (
     <div className="group relative flex items-center gap-2 rounded-xl border border-border/50 bg-card/30 pr-1.5 transition-colors hover:border-border/80 hover:bg-card/60">
@@ -417,7 +467,7 @@ function PaperRow({ paper, onOpen, onParse, onRename, onDownload, onDelete }: Pa
             <Badge
               variant={paper.status === 'failed' ? 'destructive' : 'muted'}
               className="shrink-0 text-[9px]"
-              title={paper.parse_error ?? undefined}
+              title={errorText ?? undefined}
             >
               {statusLabel}
             </Badge>
@@ -434,10 +484,8 @@ function PaperRow({ paper, onOpen, onParse, onRename, onDownload, onDelete }: Pa
           <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground/65">
             {metaLabel(paper)}
           </p>
-          {paper.status === 'failed' && paper.parse_error ? (
-            <p className="mt-0.5 truncate text-[9.5px] text-destructive/80">
-              {paper.parse_error}
-            </p>
+          {errorText ? (
+            <p className="mt-0.5 truncate text-[9.5px] text-destructive/80">{errorText}</p>
           ) : (
             <p className="mt-0.5 truncate font-mono text-[9.5px] text-muted-foreground/40">
               {paper.original_name}
@@ -459,17 +507,21 @@ function PaperRow({ paper, onOpen, onParse, onRename, onDownload, onDelete }: Pa
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40">
+          <DropdownMenuItem onSelect={onParse} disabled={busy} className="gap-2">
+            <ScanText className="size-3.5" />
+            {busy ? '处理中…' : paper.status === 'parsed' ? '重新解析' : '开始解析'}
+          </DropdownMenuItem>
           <DropdownMenuItem
-            onSelect={onParse}
-            disabled={paper.status === 'parsing'}
+            onSelect={onIndex}
+            disabled={busy || !paper.parsed_at}
             className="gap-2"
           >
-            <ScanText className="size-3.5" />
-            {paper.status === 'parsing'
-              ? '解析中…'
-              : paper.status === 'parsed'
-                ? '重新解析'
-                : '开始解析'}
+            <Database className="size-3.5" />
+            {paper.status === 'chunking' || paper.status === 'embedding'
+              ? '索引中…'
+              : paper.chunk_count
+                ? '重建索引'
+                : '建立索引'}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onRename} className="gap-2">
             <Pencil className="size-3.5" />

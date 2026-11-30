@@ -14,10 +14,17 @@ interface ChatState {
     title?: string
     modelId?: string | null
     providerConfigId?: string | null
+    useRag?: boolean
   }) => Promise<string>
   deleteConversation: (id: string) => Promise<void>
   renameConversation: (id: string, title: string) => Promise<void>
   setConversationPinned: (id: string, pinned: boolean) => Promise<void>
+  setConversationUseRag: (id: string, useRag: boolean) => Promise<void>
+  setConversationModel: (
+    id: string,
+    providerConfigId: string,
+    modelId: string,
+  ) => Promise<void>
   updateConversationModel: (id: string, modelId: string) => Promise<void>
   clearAllConversations: () => Promise<void>
   addMessage: (conversationId: string, message: ChatMessage) => void
@@ -113,6 +120,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         title: options.title,
         model_id: options.modelId ?? undefined,
         provider_config_id: options.providerConfigId ?? undefined,
+        use_rag: options.useRag,
       })
       const conversation = toConversation(summary)
       set((state) => ({
@@ -176,13 +184,50 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  setConversationUseRag: async (id, useRag) => {
+    try {
+      await conversationsApi.update(id, { use_rag: useRag })
+      set((state) => ({
+        conversations: mapConversation(state.conversations, id, (conversation) => ({
+          ...conversation,
+          useRag,
+        })),
+        error: null,
+      }))
+    } catch (error) {
+      set({ error: errorMessage(error) })
+    }
+  },
+
+  setConversationModel: async (id, providerConfigId, modelId) => {
+    try {
+      const summary = await conversationsApi.update(id, {
+        provider_config_id: providerConfigId,
+        model_id: modelId,
+      })
+      set((state) => ({
+        conversations: mapConversation(state.conversations, id, (conversation) => ({
+          ...conversation,
+          providerConfigId: summary.provider_config_id,
+          modelId: summary.model_id,
+          modelConfirmed: summary.model_confirmed,
+        })),
+        error: null,
+      }))
+    } catch (error) {
+      set({ error: errorMessage(error) })
+      throw error
+    }
+  },
+
   updateConversationModel: async (id, modelId) => {
     try {
-      await conversationsApi.update(id, { model_id: modelId })
+      const summary = await conversationsApi.update(id, { model_id: modelId })
       set((state) => ({
         conversations: mapConversation(state.conversations, id, (conversation) => ({
           ...conversation,
           modelId,
+          modelConfirmed: summary.model_confirmed,
         })),
         error: null,
       }))

@@ -2,6 +2,7 @@ import pytest
 
 from ra_api.api.messages import derive_title
 from ra_api.crypto import decrypt_api_key, encrypt_api_key, mask_api_key
+from ra_api.providers.base import provider_error_from_response
 from ra_api.schemas import PaperUpdate
 from ra_api.services.chat import _merge_consecutive, estimate_tokens
 from ra_api.services.storage import (
@@ -70,6 +71,22 @@ def test_resolve_storage_key_rejects_traversal() -> None:
     with pytest.raises(StorageError):
         resolve_storage_key("../outside.pdf")
     assert resolve_storage_key("files/projects/x/original.pdf").name == "original.pdf"
+
+
+def test_quota_error_is_friendly() -> None:
+    error = provider_error_from_response(
+        status_code=403,
+        body=(
+            '{"error":{"message":"Free quota exhausted. To continue accessing '
+            'the model on a paid basis, please add funds.","type":'
+            '"insufficient_quota","code":"insufficient_quota"}}'
+        ),
+        provider_name="OpenAI 兼容 Provider",
+    )
+    assert error.code == "insufficient_quota"
+    assert error.status_code == 402
+    assert "额度" in error.message
+    assert not error.retryable
 
 
 def test_paper_update_normalizes_fields() -> None:

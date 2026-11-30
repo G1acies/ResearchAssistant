@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { EmbeddingSettings } from '@/components/settings/embedding-settings'
 import { cn } from '@/lib/utils'
 import { useChatStore } from '@/stores/chat-store'
 import { usePaperStore } from '@/stores/paper-store'
@@ -521,6 +522,8 @@ export function SettingsDialog() {
               </p>
             ) : null}
           </section>
+
+          <EmbeddingSettings />
 
           <section className="space-y-3 border-t border-border/60 pt-5">
             <div>

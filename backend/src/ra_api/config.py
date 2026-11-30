@@ -1,7 +1,12 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Local repo root. In the Docker image this resolves to "/", so the default
+# data directory becomes "/data", which matches the compose volume.
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -17,8 +22,16 @@ class Settings(BaseSettings):
     api_prefix: str = "/api"
 
     database_url: str = "postgresql+asyncpg://ra:ra@127.0.0.1:5432/research_assistant"
-    data_dir: Path = Path("./data")
+    data_dir: Path = REPO_ROOT / "data"
     secret_key: str | None = None
+
+    @field_validator("data_dir", mode="after")
+    @classmethod
+    def resolve_data_dir(cls, value: Path) -> Path:
+        path = value.expanduser()
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        return path.resolve()
 
     cors_origins: list[str] = [
         "http://127.0.0.1:5173",
@@ -43,6 +56,30 @@ class Settings(BaseSettings):
     parse_concurrency: int = 5
     parse_poll_interval_seconds: float = 0.5
     parse_use_layout: bool = True
+    auto_index_after_parse: bool = True
+
+    chunk_child_tokens: int = 400
+    chunk_parent_tokens: int = 1200
+    chunk_overlap_tokens: int = 60
+
+    embedding_timeout_seconds: float = 60.0
+    embedding_max_retries: int = 3
+
+    rag_top_k: int = 50
+    rag_min_chunk_tokens: int = 80
+    rag_context_chunks: int = 8
+    rag_context_tokens: int = 8000
+    rag_rrf_k: int = 60
+    rag_system_prompt: str = (
+        "你是 ResearchAssistant 的研究助手。下面会给出从用户论文库检索到的证据片段。"
+        "只能基于这些片段回答研究问题；每个关键结论后必须用 [1]、[2] 这样的编号标注来源。"
+        "如果片段不足以回答，明确说明论文库中没有找到直接依据，禁止编造引用或论文内容。"
+        "区分论文原文观点与你的推断，推断部分要明确标注。回答使用中文，除非用户要求其他语言。"
+    )
+    rag_no_hits_note: str = (
+        "本次检索没有找到相关论文片段。如果问题需要论文证据，请明确说明论文库中没有找到依据，"
+        "不要编造引用；可以给出一般性说明，但必须标注这不是来自论文库的内容。"
+    )
 
     anthropic_version: str = "2023-06-01"
     system_prompt: str = (
