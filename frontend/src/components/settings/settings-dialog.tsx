@@ -18,7 +18,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -292,12 +291,7 @@ export function SettingsDialog() {
     <Dialog open={open} onOpenChange={(next) => (!next ? closeSettings() : undefined)}>
       <DialogContent className="flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden p-0">
         <DialogHeader className="shrink-0 border-b border-border/60 p-6 pb-5">
-          <div className="flex items-center gap-2">
-            <DialogTitle>设置</DialogTitle>
-            <Badge variant="outline" className="border-border/60 text-[9px] text-muted-foreground">
-              阶段二
-            </Badge>
-          </div>
+          <DialogTitle>设置</DialogTitle>
           <DialogDescription>
             Provider 由后端加密保存，会话与消息写入 PostgreSQL。API Key 不会回显明文。
           </DialogDescription>
@@ -610,11 +604,8 @@ export function SettingsDialog() {
         </div>
 
         <DialogFooter className="shrink-0 border-t border-border/60 p-4 px-6">
-          <div className="mr-auto hidden items-center gap-2 sm:flex">
-            <Badge variant="outline" className="border-border/60 text-[9px] text-muted-foreground/60">
-              阶段二
-            </Badge>
-            <span className="text-[10px] text-muted-foreground/50">保存后立即生效</span>
+          <div className="mr-auto hidden text-[10px] text-muted-foreground/50 sm:block">
+            保存后立即生效
           </div>
           <Button variant="ghost" size="sm" onClick={closeSettings}>
             关闭

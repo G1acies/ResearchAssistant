@@ -6,6 +6,7 @@ import type {
   ApiSendMessageResponse,
   ChatMessage,
   Conversation,
+  DatasetInfo,
   EmbeddingConfigDraft,
   EmbeddingConfigInfo,
   EmbeddingTestResult,
@@ -14,6 +15,9 @@ import type {
   RunLog,
   ProviderProtocol,
   ProviderTestResult,
+  WorkspaceFile,
+  WorkspaceFileContent,
+  WorkspaceRunResult,
 } from '@/types'
 
 export const API_BASE = (
@@ -253,6 +257,33 @@ export const runsApi = {
   cancel: (runId: string) =>
     request<ApiRun>(`/runs/${runId}/cancel`, { method: 'POST' }),
   get: (runId: string) => request<ApiRun>(`/runs/${runId}`),
+}
+
+export const datasetsApi = {
+  list: () => request<DatasetInfo>('/datasets'),
+}
+
+export const workspaceApi = {
+  files: () => request<WorkspaceFile[]>('/workspace/files'),
+  read: (path: string) =>
+    request<WorkspaceFileContent>(`/workspace/file?path=${encodeURIComponent(path)}`),
+  write: (path: string, content: string) =>
+    request<WorkspaceFileContent>('/workspace/file', {
+      method: 'PUT',
+      body: JSON.stringify({ path, content }),
+    }),
+  remove: (path: string) =>
+    request<void>(`/workspace/file?path=${encodeURIComponent(path)}`, {
+      method: 'DELETE',
+    }),
+  run: (command: string, timeoutSeconds?: number) =>
+    request<WorkspaceRunResult>('/workspace/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        command,
+        ...(timeoutSeconds ? { timeout_seconds: timeoutSeconds } : {}),
+      }),
+    }),
 }
 
 export const papersApi = {

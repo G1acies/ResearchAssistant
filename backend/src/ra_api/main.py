@@ -7,12 +7,14 @@ from fastapi.responses import JSONResponse
 
 from ra_api.api import (
     conversations,
+    datasets,
     embedding_configs,
     health,
     messages,
     papers,
     providers,
     runs,
+    workspace,
 )
 from ra_api.config import get_settings
 from ra_api.db import (
@@ -81,12 +83,14 @@ app.add_middleware(
 )
 
 app.include_router(health.router, prefix=settings.api_prefix)
+app.include_router(datasets.router, prefix=settings.api_prefix)
 app.include_router(providers.router, prefix=settings.api_prefix)
 app.include_router(embedding_configs.router, prefix=settings.api_prefix)
 app.include_router(papers.router, prefix=settings.api_prefix)
 app.include_router(conversations.router, prefix=settings.api_prefix)
 app.include_router(messages.router, prefix=settings.api_prefix)
 app.include_router(runs.router, prefix=settings.api_prefix)
+app.include_router(workspace.router, prefix=settings.api_prefix)
 
 
 @app.exception_handler(ProviderError)

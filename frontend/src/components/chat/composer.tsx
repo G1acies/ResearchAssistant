@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { ArrowUp, BookOpen, Paperclip, Sparkles, Square } from 'lucide-react'
+import { ArrowUp, BookOpen, Sparkles, Square } from 'lucide-react'
 import { ModelSelector } from '@/components/chat/model-selector'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -82,22 +82,6 @@ export function Composer({
           />
 
           <div className="flex items-center gap-1.5 px-2 pb-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-7 text-muted-foreground/55"
-                  disabled
-                  aria-label="添加附件"
-                >
-                  <Paperclip className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>论文库已支持 PDF 上传；对话附件将在后续接入</TooltipContent>
-            </Tooltip>
-
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

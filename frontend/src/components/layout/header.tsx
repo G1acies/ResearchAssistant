@@ -1,7 +1,6 @@
 import { Menu, PanelRight, Settings2, Sparkles } from 'lucide-react'
 import { useLocation, useParams } from 'react-router-dom'
 import { Brand } from '@/components/layout/brand'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
@@ -52,14 +51,6 @@ export function Header() {
         <span className="hidden shrink-0 text-border sm:inline">/</span>
         <span className="truncate font-medium text-foreground/85">{title}</span>
       </div>
-
-      <Badge
-        variant="outline"
-        className="hidden shrink-0 items-center gap-1 border-border/60 bg-muted/40 text-muted-foreground md:inline-flex"
-      >
-        <Sparkles className="size-3" />
-        {isPapers ? '阶段二 · 论文库' : '阶段二 · 后端'}
-      </Badge>
 
       {!isPapers ? (
         <Tooltip>

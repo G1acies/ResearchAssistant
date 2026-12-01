@@ -197,12 +197,7 @@ export function PaperLibraryView() {
       <div className="shrink-0 border-b border-border/60 px-4 py-4 sm:px-8">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h1 className="text-[18px] font-semibold tracking-tight">论文库</h1>
-              <Badge variant="outline" className="border-border/60 text-[9.5px]">
-                阶段二 · PDF
-              </Badge>
-            </div>
+            <h1 className="text-[18px] font-semibold tracking-tight">论文库</h1>
             <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground/70">
               管理 PDF 原文与论文元数据。上传后自动解析、分块并建立检索索引；
               未配置 Embedding 时使用全文检索。

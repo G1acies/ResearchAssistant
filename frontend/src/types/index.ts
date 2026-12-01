@@ -116,6 +116,42 @@ export interface ApiConversationDetail extends ApiConversationSummary {
   messages: ApiMessage[]
 }
 
+export interface DatasetEntry {
+  name: string
+  path: string
+  is_dir: boolean
+  size: number
+  file_count: number
+  truncated: boolean
+}
+
+export interface DatasetInfo {
+  root: string
+  exists: boolean
+  entries: DatasetEntry[]
+}
+
+export interface WorkspaceFile {
+  path: string
+  size: number
+  modified_at: number
+}
+
+export interface WorkspaceFileContent extends WorkspaceFile {
+  content: string
+}
+
+export interface WorkspaceRunResult {
+  command: string
+  cwd: string
+  exit_code: number
+  stdout: string
+  stderr: string
+  duration_ms: number
+  timed_out: boolean
+  truncated: boolean
+}
+
 export interface ApiSendMessageResponse {
   run_id: string
   user_message: ApiMessage

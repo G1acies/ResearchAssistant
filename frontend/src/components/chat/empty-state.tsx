@@ -50,7 +50,7 @@ export function EmptyState({ onPrompt, providerConfigured, onConfigure }: EmptyS
             开始一段研究对话
           </h1>
           <p className="mt-2 max-w-lg text-[12.5px] leading-relaxed text-muted-foreground/70">
-            阶段一的应用骨架已经就绪；阶段二已支持 PDF 上传、解析、索引，以及带页码引用的论文库问答。
+            支持论文 PDF 管理、带页码引用的 RAG 问答，以及本地代码工作区。模型由你配置的 Provider 提供。
           </p>
         </div>
 

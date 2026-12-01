@@ -24,10 +24,22 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://ra:ra@127.0.0.1:5432/research_assistant"
     data_dir: Path = REPO_ROOT / "data"
     secret_key: str | None = None
+    # Shared, read-only convention for datasets. Defaults to data/dataset.
+    dataset_dir: Path | None = None
 
     @field_validator("data_dir", mode="after")
     @classmethod
     def resolve_data_dir(cls, value: Path) -> Path:
+        path = value.expanduser()
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        return path.resolve()
+
+    @field_validator("dataset_dir", mode="after")
+    @classmethod
+    def resolve_dataset_dir(cls, value: Path | None) -> Path | None:
+        if value is None:
+            return None
         path = value.expanduser()
         if not path.is_absolute():
             path = REPO_ROOT / path
@@ -64,6 +76,14 @@ class Settings(BaseSettings):
 
     embedding_timeout_seconds: float = 60.0
     embedding_max_retries: int = 3
+
+    # Phase 3 preview: a local code workspace. Commands execute as the API
+    # process user; this is NOT a sandbox. The Docker runner will replace it.
+    workspace_max_file_bytes: int = 1_000_000
+    workspace_max_files: int = 2000
+    workspace_output_max_chars: int = 100_000
+    workspace_run_timeout_seconds: int = 60
+    workspace_max_timeout_seconds: int = 600
 
     rag_top_k: int = 50
     rag_min_chunk_tokens: int = 80

@@ -33,6 +33,11 @@ def storage_root() -> Path:
     return data_root() / "files"
 
 
+def dataset_root() -> Path:
+    configured = get_settings().dataset_dir
+    return configured if configured is not None else data_root() / "dataset"
+
+
 def paper_pdf_key(project_id: UUID, paper_id: UUID) -> str:
     return f"files/projects/{project_id}/papers/{paper_id}/original.pdf"
 

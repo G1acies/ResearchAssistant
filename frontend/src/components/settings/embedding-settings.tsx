@@ -177,9 +177,6 @@ export function EmbeddingSettings() {
           <h3 className="flex items-center gap-2 text-[13px] font-semibold">
             <Database className="size-3.5 text-foreground/70" />
             Embedding 与知识库索引
-            <Badge variant="outline" className="border-border/60 text-[9px]">
-              阶段二
-            </Badge>
           </h3>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/65">
             用于论文分块向量化，支持 OpenAI 兼容的 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">/embeddings</code>。

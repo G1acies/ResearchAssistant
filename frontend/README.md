@@ -1,8 +1,8 @@
-# ResearchAssistant Frontend — 阶段一 + 阶段二 PDF / RAG
+# ResearchAssistant Frontend
 
 React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 
-阶段一（应用骨架）已完整接入后端；阶段二已加入 PDF 论文库、异步解析与带引用 RAG。
+已接入多会话聊天、Provider 管理、PDF 论文库、异步解析、带引用 RAG 与本地代码工作区。
 
 ## 已实现
 
@@ -23,8 +23,12 @@ React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 - Embedding 设置：OpenAI 兼容 `/embeddings`、连接测试、默认配置、维度与批量大小
 - RAG：输入框「论文库」开关；回答带可点击引用，跳转到 PDF 对应页
 - 工作区「日志」：按 Run 展示 RAG 检索、LLM 请求、首 token、用量、失败与取消，支持展开 payload
+- 工作区「代码」：项目级文件列表、新建/编辑/保存/删除、命令输入与输出查看
+- 代码面板显示共享数据集目录 `data/dataset` 与顶层条目，可复制路径；实验代码通过 `RA_DATASET_DIR` 读取
+- 聊天代码块只能「保存到工作区」，保存后自动打开代码面板；必须作为 `.py`/`.sh` 文件从工作区运行
+- 代码执行目前是本地子进程，不是沙箱；界面会明确提示
 - 主题：默认浅色，支持深色；整体为黑白灰配色
-- 响应式侧边栏与工作区占位面板（文件 / 运行 / 引用，标注后续阶段）
+- 响应式侧边栏与工作区面板（上下文 / 日志 / 代码），未实现的功能入口暂不展示
 
 ## 运行
 
@@ -72,7 +76,9 @@ pnpm build
 - RAG 开关保存在会话级 `use_rag`；引用通过 `message.citations` SSE 事件和消息持久化返回。
 - 点击引用打开 `/papers/{id}?page=N`，阅读器通过 PDF `#page=N` 定位。
 - 「日志」面板每 3 秒轮询 `/api/conversations/{id}/logs`，按 Run 分组展示。
-- Rerank、Collection 分组与 RAG 评测界面尚未接入。
+- 「代码」面板调用 `/api/workspace/*`；文件路径相对于项目工作区，后端负责路径校验。
+- 代码块的「保存到工作区」会调用 `PUT /api/workspace/file` 写入 `.py`/`.sh` 文件，然后通过 `workspace-store` 让右侧面板打开该文件；运行统一走 `/api/workspace/run`。
+- Rerank、Collection 分组、RAG 评测、Docker 沙箱与 Agent 工具循环尚未接入。
 
 ## 浏览器冒烟测试
 

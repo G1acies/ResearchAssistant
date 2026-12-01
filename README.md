@@ -2,7 +2,7 @@
 
 研究工作台：论文库 + 带引用的 RAG + 代码实验 Agent + 持久多轮对话。
 
-当前进度：**阶段二（论文与 RAG）核心链路已打通**。PDF 上传、异步解析、结构感知分块、Embedding 配置、pgvector/全文混合检索与带页码引用均已接入。
+当前进度：**阶段二（论文与 RAG）核心链路已打通，阶段三代码工作区已开始**。PDF 上传、异步解析、结构感知分块、Embedding 配置、pgvector/全文混合检索与带页码引用均已接入；同时新增了本地代码工作区、文件编辑与命令执行预览。
 
 ## 目录
 
@@ -34,7 +34,7 @@ docker compose -f deploy/docker-compose.yml up --build
 - API：`http://127.0.0.1:8000`
 - Swagger：`http://127.0.0.1:8000/api/docs`
 - PostgreSQL：仅映射 `127.0.0.1:5432`
-- 数据：`./data/postgres`、`./data/secret.key`、`./data/files`（PDF 原文）
+- 数据：`./data/postgres`、`./data/secret.key`、`./data/files`（PDF 原文）、`./data/workspace`（代码工作区）、`./data/dataset`（共享数据集）
 
 本地不使用 Docker 的开发方式见 `backend/README.md`。
 
@@ -101,13 +101,16 @@ pnpm dev
 - 回答带页码、章节和原文片段引用，点击引用可跳转到 PDF 对应页
 - 未配置 Embedding 时自动退化为全文检索；切换模型后可在论文库或设置中重建全部索引
 - 对话日志：记录每轮 RAG 检索、LLM 请求、首 token 延迟、用量、失败与取消；可在工作区「日志」查看，同时按对话写入 `data/logs/conversations/*.log`
+- 代码工作区（阶段三预览）：项目级 `data/workspace/{project_id}`，支持文件新建/编辑/保存/删除、命令运行与输出查看；聊天中的代码块只能保存为工作区文件，再从代码面板运行
+- 共享数据集：`data/dataset/`，执行实验时通过环境变量 `RA_DATASET_DIR` 读取；代码面板可查看顶层数据集并复制路径
+- 当前代码执行为本地子进程，不是沙箱；只执行可信代码。Docker 沙箱与 Agent 工具循环将在后续接入
 - 支持 Anthropic Messages API 与 OpenAI Chat Completions 兼容协议
 - 无用户认证，服务只绑定本机回环地址
 
 ## 下一步
 
 1. 阶段二续：Rerank 引导配置、RAG 评测集、Collection/知识库分组
-2. 阶段三：Tool Registry、Docker Sandbox、代码修改与实验运行
+2. 阶段三：Docker 沙箱替换本地执行、Tool Registry、Agent 工具循环、Git checkpoint 与实验记录
 3. 阶段四：Project State、Task State、暂停/恢复、HITL、论文-实验同步、长期记忆
 
 ## 许可证

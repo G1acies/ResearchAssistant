@@ -59,6 +59,16 @@ FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流
   - 同时追加写入本地文件：`data/logs/conversations/{conversation_id}.log`
   - 文件为纯文本，一行一个事件，包含时间、阶段、事件、Run、耗时、消息和 JSON payload
   - 文件日志不自动轮转，也不随会话删除；需要时手动清理 `data/logs/`
+- 代码工作区（阶段三预览）
+  - 项目级目录 `data/workspace/{project_id}/`，与论文文件 `data/files` 分离
+  - `GET /api/workspace/files` 列出文件；`GET/PUT/DELETE /api/workspace/file?path=` 读写删除
+  - `POST /api/workspace/run` 在项目工作区执行命令，返回退出码、stdout、stderr、耗时与超时标记
+  - 不提供“直接运行聊天代码”的接口；聊天代码块只能保存为工作区文件，再由用户在代码面板运行
+  - 路径校验拒绝绝对路径、`..`、`.git` 与符号链接逃逸；单文件默认上限 1 MB
+  - 命令默认超时 60 秒，输出默认截断到 100k 字符；环境变量只保留必要项并注入 `PYTHONPATH`
+  - 所有实验共享 `data/dataset/`，执行时注入 `RA_DATASET_DIR`；`GET /api/datasets` 返回数据集根目录与顶层条目
+  - **当前执行的是本地子进程，不是沙箱**，以 API 进程用户身份运行；仅用于本机可信代码
+  - Docker 沙箱、审批、Git checkpoint 与实验记录尚未接入
 
 ## 本地运行
 
@@ -216,6 +226,37 @@ curl -X DELETE "$BASE/papers/<paper_id>"
 curl "$BASE/conversations/<conversation_id>/logs?limit=200"
 ```
 
+代码工作区：
+
+```bash
+# 文件列表
+curl "$BASE/workspace/files"
+
+# 写入 / 读取 / 删除（路径相对于项目工作区）
+curl -X PUT "$BASE/workspace/file" \
+  -H 'Content-Type: application/json' \
+  -d '{"path":"src/train.py","content":"print(\"hello\")\n"}'
+curl "$BASE/workspace/file?path=src%2Ftrain.py"
+curl -X DELETE "$BASE/workspace/file?path=src%2Ftrain.py"
+
+# 执行命令
+curl -X POST "$BASE/workspace/run" \
+  -H 'Content-Type: application/json' \
+  -d '{"command":"python src/train.py","timeout_seconds":60}'
+
+# 数据集目录与顶层条目
+curl "$BASE/datasets"
+```
+
+在实验代码中读取共享数据集：
+
+```python
+import os
+
+DATA = os.environ["RA_DATASET_DIR"]
+# 例如 DATA/cifar-10-batches-py
+```
+
 Embedding 配置：
 
 ```bash
@@ -243,10 +284,14 @@ curl -X DELETE "$BASE/embedding-configs/<config_id>"
 - 数据目录：`RA_DATA_DIR`，默认仓库根目录 `data/`；相对路径按仓库根目录解析
 - PDF 存储：`data/files/projects/{project_id}/papers/{paper_id}/original.pdf`
 - 解析产物：同目录下的 `document.json`、`parsed.md`
+- 代码工作区：`data/workspace/{project_id}/`
+- 共享数据集：`data/dataset/`（可用 `RA_DATASET_DIR` 覆盖；约定只读）
 - 分块与向量：PostgreSQL `chunk`、`chunk_embedding`（pgvector）
 - 上传大小上限：`RA_MAX_PDF_SIZE_MB`，默认 100 MB
 - 解析上限：`RA_PARSE_MAX_PAGES` 默认 100 页，`RA_PARSE_TIMEOUT_SECONDS` 默认 60 秒，`RA_PARSE_CONCURRENCY` 默认 5
 - RAG 参数：`RA_CHUNK_*`、`RA_RAG_*`、`RA_EMBEDDING_TIMEOUT_SECONDS`
+- 工作区参数：`RA_WORKSPACE_MAX_FILE_BYTES`、`RA_WORKSPACE_MAX_FILES`、`RA_WORKSPACE_OUTPUT_MAX_CHARS`、`RA_WORKSPACE_RUN_TIMEOUT_SECONDS`、`RA_WORKSPACE_MAX_TIMEOUT_SECONDS`
+- 数据集参数：`RA_DATASET_DIR`，默认 `data/dataset`
 - 加密密钥：`RA_SECRET_KEY`；未设置时自动生成 `data/secret.key`（权限 `0600`）
 - API Key 不会通过 API 回显，只返回 `sk-…abcd` 形式的掩码
 - 无用户认证，服务只能绑定 `127.0.0.1`
@@ -283,4 +328,6 @@ PYTHONPATH=src uv run python tests/fake_provider.py
 - 解析器是 PyMuPDF4LLM（AGPL-3.0）；项目整体按 AGPL-3.0 发布
 - 当前不启用 OCR、公式识别和图片提取；扫描件与公式密集页面质量有限
 - 解析并发为 5 个独立子进程，内存占用会随并发上升
+- 代码工作区当前是本地子进程执行，**不是安全沙箱**；不要运行不可信代码
+- 工作区尚未接入 Git checkpoint、Docker 沙箱、工具审批与实验记录
 - Docker 镜像尚未包含 `zhparser` / `pg_bigm`

@@ -320,6 +320,52 @@ class RunLogOut(BaseModel):
     created_at: datetime
 
 
+class WorkspaceFileOut(BaseModel):
+    path: str
+    size: int
+    modified_at: float
+
+
+class WorkspaceFileContentOut(WorkspaceFileOut):
+    content: str
+
+
+class WorkspaceFileWriteIn(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    content: str = Field(max_length=2_000_000)
+
+
+class WorkspaceRunIn(BaseModel):
+    command: str = Field(min_length=1, max_length=4000)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=600)
+
+
+class WorkspaceRunOut(BaseModel):
+    command: str
+    cwd: str
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration_ms: int
+    timed_out: bool
+    truncated: bool
+
+
+class DatasetEntryOut(BaseModel):
+    name: str
+    path: str
+    is_dir: bool
+    size: int
+    file_count: int
+    truncated: bool
+
+
+class DatasetInfoOut(BaseModel):
+    root: str
+    exists: bool
+    entries: list[DatasetEntryOut]
+
+
 class HealthOut(BaseModel):
     status: str
     database: str
