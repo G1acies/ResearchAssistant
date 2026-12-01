@@ -23,6 +23,28 @@ export interface TokenUsage {
   durationMs?: number
 }
 
+export type ToolRisk = 'read' | 'write'
+
+export type ToolStatus =
+  | 'running'
+  | 'awaiting_approval'
+  | 'denied'
+  | 'completed'
+  | 'failed'
+
+export interface ToolActivity {
+  id: string
+  runId: string
+  name: string
+  arguments?: Record<string, unknown>
+  risk: ToolRisk
+  status: ToolStatus
+  summary?: string
+  diff?: string
+  content?: string
+  durationMs?: number
+}
+
 export interface ChatMessage {
   id: string
   role: MessageRole
@@ -32,6 +54,7 @@ export interface ChatMessage {
   modelId?: string | null
   usage?: TokenUsage
   citations?: Citation[]
+  toolCalls?: ToolActivity[]
   error?: string
 }
 

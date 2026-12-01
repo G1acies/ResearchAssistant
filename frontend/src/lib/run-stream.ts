@@ -1,5 +1,5 @@
 import { API_BASE } from '@/lib/api'
-import type { Citation, TokenUsage } from '@/types'
+import type { Citation, TokenUsage, ToolActivity, ToolRisk, ToolStatus } from '@/types'
 
 interface RunEventEnvelope {
   seq: number
@@ -12,6 +12,8 @@ interface RunEventEnvelope {
 export interface RunStreamHandlers {
   onDelta: (delta: string, messageId: string) => void
   onCitations?: (citations: Citation[], messageId: string) => void
+  onToolActivity?: (activity: ToolActivity) => void
+  onToolApprovalResolved?: (callId: string, approved: boolean) => void
   onCompleted: (usage?: TokenUsage) => void
   onFailed: (message: string) => void
   onCancelled: () => void
@@ -35,6 +37,33 @@ function parseUsage(data: Record<string, unknown>): TokenUsage | undefined {
   const outputTokens = Number(record.output_tokens ?? 0)
   if (!Number.isFinite(inputTokens) || !Number.isFinite(outputTokens)) return undefined
   return { inputTokens, outputTokens }
+}
+
+function parseToolActivity(
+  data: Record<string, unknown>,
+  runId: string,
+  status: ToolStatus,
+): ToolActivity | null {
+  const id = data.call_id
+  const name = data.name
+  if (typeof id !== 'string' || typeof name !== 'string') return null
+  const risk: ToolRisk = data.risk === 'write' ? 'write' : 'read'
+  return {
+    id,
+    runId,
+    name,
+    risk,
+    status,
+    arguments:
+      data.arguments && typeof data.arguments === 'object'
+        ? (data.arguments as Record<string, unknown>)
+        : undefined,
+    summary: typeof data.summary === 'string' ? data.summary : undefined,
+    diff: typeof data.diff === 'string' ? data.diff : undefined,
+    content: typeof data.content === 'string' ? data.content : undefined,
+    durationMs:
+      typeof data.duration_ms === 'number' ? data.duration_ms : undefined,
+  }
 }
 
 /**
@@ -77,6 +106,45 @@ export function openRunStream(runId: string, handlers: RunStreamHandlers): () =>
     if (Array.isArray(citations) && typeof messageId === 'string') {
       handlers.onCitations?.(citations as Citation[], messageId)
     }
+  })
+
+  source.addEventListener('tool.call', (event) => {
+    const envelope = parseEvent(event)
+    if (!envelope) return
+    const activity = parseToolActivity(envelope.data, envelope.run_id, 'running')
+    if (activity) handlers.onToolActivity?.(activity)
+  })
+
+  source.addEventListener('tool.approval_required', (event) => {
+    const envelope = parseEvent(event)
+    if (!envelope) return
+    const activity = parseToolActivity(
+      envelope.data,
+      envelope.run_id,
+      'awaiting_approval',
+    )
+    if (activity) handlers.onToolActivity?.(activity)
+  })
+
+  source.addEventListener('tool.approval_resolved', (event) => {
+    const envelope = parseEvent(event)
+    if (!envelope) return
+    const callId = envelope.data.call_id
+    const approved = envelope.data.approved
+    if (typeof callId === 'string' && typeof approved === 'boolean') {
+      handlers.onToolApprovalResolved?.(callId, approved)
+    }
+  })
+
+  source.addEventListener('tool.result', (event) => {
+    const envelope = parseEvent(event)
+    if (!envelope) return
+    const activity = parseToolActivity(
+      envelope.data,
+      envelope.run_id,
+      envelope.data.ok === false ? 'failed' : 'completed',
+    )
+    if (activity) handlers.onToolActivity?.(activity)
   })
 
   source.addEventListener('message.completed', (event) => {

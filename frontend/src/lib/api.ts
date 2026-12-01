@@ -257,6 +257,14 @@ export const runsApi = {
   cancel: (runId: string) =>
     request<ApiRun>(`/runs/${runId}/cancel`, { method: 'POST' }),
   get: (runId: string) => request<ApiRun>(`/runs/${runId}`),
+  resolveToolApproval: (runId: string, callId: string, approved: boolean) =>
+    request<{ ok: boolean }>(
+      `/runs/${runId}/tool-calls/${encodeURIComponent(callId)}/approval`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ approved }),
+      },
+    ),
 }
 
 export const datasetsApi = {

@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from ra_api.db import SessionLocal
 from ra_api.models import Message, Run, RunEvent
-from ra_api.schemas import RunOut
+from ra_api.schemas import RunOut, ToolApprovalIn
 from ra_api.services.events import TERMINAL_RUN_STATUSES, append_event, format_sse
 from ra_api.services.run_logs import record_run_log
 from ra_api.services.run_manager import run_manager
@@ -128,3 +128,14 @@ async def cancel_run(run_id: UUID) -> RunOut:
         )
         await session.refresh(run)
         return RunOut.model_validate(run)
+
+
+@router.post("/{run_id}/tool-calls/{call_id}/approval")
+async def resolve_tool_approval(
+    run_id: UUID,
+    call_id: str,
+    payload: ToolApprovalIn,
+) -> dict[str, bool]:
+    if not run_manager.resolve_approval(run_id, call_id, payload.approved):
+        raise HTTPException(status_code=409, detail="没有等待审批的工具调用")
+    return {"ok": True}

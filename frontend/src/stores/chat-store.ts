@@ -97,10 +97,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const detail = await conversationsApi.get(id)
       const conversation = toConversationDetail(detail)
       set((state) => {
+        const existing = state.conversations.find((item) => item.id === id)
+        // Tool activity cards are streamed but not persisted in the message
+        // row yet, so keep them when refreshing the conversation from the DB.
+        const existingTools = new Map(
+          (existing?.messages ?? [])
+            .filter((message) => message.toolCalls?.length)
+            .map((message) => [message.id, message.toolCalls!] as const),
+        )
+        const messages = conversation.messages.map((message) => {
+          const toolCalls = existingTools.get(message.id)
+          return toolCalls ? { ...message, toolCalls } : message
+        })
+        const nextConversation = { ...conversation, messages }
         const exists = state.conversations.some((item) => item.id === id)
         const conversations = exists
-          ? state.conversations.map((item) => (item.id === id ? conversation : item))
-          : [conversation, ...state.conversations]
+          ? state.conversations.map((item) =>
+              item.id === id ? nextConversation : item,
+            )
+          : [nextConversation, ...state.conversations]
         return {
           conversations: sortConversations(conversations),
           loadingConversationId: null,

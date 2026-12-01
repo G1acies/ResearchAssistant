@@ -19,7 +19,7 @@ import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useStreamingStore } from '@/stores/streaming-store'
 import { useUiStore } from '@/stores/ui-store'
-import type { ChatMessage } from '@/types'
+import type { ChatMessage, ToolActivity } from '@/types'
 
 function messageOf(error: unknown) {
   if (error instanceof ApiError) return error.message
@@ -133,6 +133,54 @@ export function ChatView() {
     }
   }, [])
 
+  function upsertToolActivity(
+    targetConversationId: string,
+    messageId: string,
+    activity: ToolActivity,
+  ) {
+    const conversation = useChatStore
+      .getState()
+      .conversations.find((item) => item.id === targetConversationId)
+    const message = conversation?.messages.find((item) => item.id === messageId)
+    const current = message?.toolCalls ?? []
+    const existing = current.find((item) => item.id === activity.id)
+    const status =
+      existing?.status === 'denied' && activity.status === 'failed'
+        ? 'denied'
+        : activity.status
+    const merged: ToolActivity = {
+      ...(existing ?? activity),
+      ...Object.fromEntries(
+        Object.entries(activity).filter(([, value]) => value !== undefined),
+      ),
+      status,
+    } as ToolActivity
+    const next = existing
+      ? current.map((item) => (item.id === activity.id ? merged : item))
+      : [...current, merged]
+    updateMessage(targetConversationId, messageId, { toolCalls: next })
+  }
+
+  function resolveToolActivity(
+    targetConversationId: string,
+    messageId: string,
+    callId: string,
+    approved: boolean,
+  ) {
+    const conversation = useChatStore
+      .getState()
+      .conversations.find((item) => item.id === targetConversationId)
+    const message = conversation?.messages.find((item) => item.id === messageId)
+    const current = message?.toolCalls ?? []
+    updateMessage(targetConversationId, messageId, {
+      toolCalls: current.map((item) =>
+        item.id === callId
+          ? { ...item, status: approved ? 'running' : 'denied' }
+          : item,
+      ),
+    })
+  }
+
   function startAssistantStream(
     targetConversationId: string,
     assistant: ChatMessage,
@@ -149,6 +197,17 @@ export function ChatView() {
       onCitations: (citations, messageId) => {
         updateMessage(targetConversationId, messageId, { citations })
       },
+      onToolActivity: (activity) => {
+        upsertToolActivity(targetConversationId, assistant.id, activity)
+      },
+      onToolApprovalResolved: (callId, approved) => {
+        resolveToolActivity(
+          targetConversationId,
+          assistant.id,
+          callId,
+          approved,
+        )
+      },
       onCompleted: (usage) => {
         updateMessage(targetConversationId, assistant.id, {
           status: 'complete',
@@ -157,8 +216,8 @@ export function ChatView() {
             : undefined,
         })
         useStreamingStore.getState().finish(targetConversationId, assistant.id)
-        void loadConversation(targetConversationId)
-        void loadConversations()
+        // Do not reload here: the DB only stores the final text, and a reload
+        // would drop tool activity cards that were streamed during the run.
       },
       onFailed: (message) => {
         updateMessage(targetConversationId, assistant.id, {

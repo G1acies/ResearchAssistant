@@ -2,6 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -25,10 +26,25 @@ class ProviderError(RuntimeError):
 
 
 @dataclass(slots=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(slots=True)
+class ToolSchema:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(slots=True)
 class StreamChunk:
     text: str = ""
     input_tokens: int | None = None
     output_tokens: int | None = None
+    tool_call: ToolCall | None = None
 
 
 @dataclass(slots=True)
@@ -73,12 +89,25 @@ class ChatProvider(ABC):
     @abstractmethod
     def stream_chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
         system: str | None = None,
         max_tokens: int | None = None,
+        tools: list[ToolSchema] | None = None,
     ) -> AsyncIterator[StreamChunk]:
-        """Yield text deltas and optional usage updates."""
+        """Yield text deltas, usage updates, and completed tool calls."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def format_assistant_tool_message(
+        self, text: str, tool_calls: list[ToolCall]
+    ) -> dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def format_tool_results(
+        self, results: list[tuple[ToolCall, str]]
+    ) -> list[dict[str, Any]]:
         raise NotImplementedError
 
     async def test_connection(self) -> ProviderTestResult:

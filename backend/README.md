@@ -1,12 +1,12 @@
-# ResearchAssistant Backend — 阶段一 + 阶段二 PDF / RAG
+# ResearchAssistant Backend
 
-FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流式对话、停止生成、PDF 论文库，以及带页码引用的 RAG。
+FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流式对话、PDF 论文库、带页码引用的 RAG、代码工作区与 Agent 读写工具。
 
 ## 已实现
 
 - FastAPI 应用，路由前缀 `/api`
 - PostgreSQL + SQLAlchemy 2 async + Alembic
-- 默认项目自动创建（阶段一没有多项目 UI）
+- 默认项目自动创建（当前没有多项目 UI）
 - Provider 配置 CRUD
   - Anthropic Messages API
   - OpenAI Chat Completions 兼容（DeepSeek、Qwen、OpenRouter、Ollama、vLLM 等）
@@ -68,7 +68,16 @@ FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流
   - 命令默认超时 60 秒，输出默认截断到 100k 字符；环境变量只保留必要项并注入 `PYTHONPATH`
   - 所有实验共享 `data/dataset/`，执行时注入 `RA_DATASET_DIR`；`GET /api/datasets` 返回数据集根目录与顶层条目
   - **当前执行的是本地子进程，不是沙箱**，以 API 进程用户身份运行；仅用于本机可信代码
-  - Docker 沙箱、审批、Git checkpoint 与实验记录尚未接入
+  - Docker 沙箱、Git checkpoint 与实验记录尚未接入
+- Agent 读写工具（阶段三预览）
+  - 只读：`list_files`、`read_file`、`search_code`
+  - 写入：`write_file`、`edit_file`（旧串→新串，优先于整文件覆盖）
+  - 聊天服务支持 Anthropic tool use 与 OpenAI function calling，自动执行多轮工具调用
+  - 写入工具先产生 Diff 并通过 SSE `tool.approval_required` 等待用户确认
+  - 用户通过 `POST /api/runs/{run_id}/tool-calls/{call_id}/approval` 允许或拒绝
+  - 工具事件：`tool.call`、`tool.approval_required`、`tool.approval_resolved`、`tool.result`
+  - 默认最多 8 步；所有工具调用写入 `run_event` 与 `run_log`
+  - 工具活动目前只在当前页面会话中展示，尚未写入消息内容块
 
 ## 本地运行
 
@@ -246,6 +255,11 @@ curl -X POST "$BASE/workspace/run" \
 
 # 数据集目录与顶层条目
 curl "$BASE/datasets"
+
+# 允许 / 拒绝 Agent 的写入工具
+curl -X POST "$BASE/runs/<run_id>/tool-calls/<call_id>/approval" \
+  -H 'Content-Type: application/json' \
+  -d '{"approved": true}'
 ```
 
 在实验代码中读取共享数据集：
@@ -292,6 +306,7 @@ curl -X DELETE "$BASE/embedding-configs/<config_id>"
 - RAG 参数：`RA_CHUNK_*`、`RA_RAG_*`、`RA_EMBEDDING_TIMEOUT_SECONDS`
 - 工作区参数：`RA_WORKSPACE_MAX_FILE_BYTES`、`RA_WORKSPACE_MAX_FILES`、`RA_WORKSPACE_OUTPUT_MAX_CHARS`、`RA_WORKSPACE_RUN_TIMEOUT_SECONDS`、`RA_WORKSPACE_MAX_TIMEOUT_SECONDS`
 - 数据集参数：`RA_DATASET_DIR`，默认 `data/dataset`
+- Agent 参数：`RA_AGENT_TOOLS_ENABLED`、`RA_AGENT_MAX_STEPS`、`RA_AGENT_TOOL_APPROVAL_TIMEOUT_SECONDS`
 - 加密密钥：`RA_SECRET_KEY`；未设置时自动生成 `data/secret.key`（权限 `0600`）
 - API Key 不会通过 API 回显，只返回 `sk-…abcd` 形式的掩码
 - 无用户认证，服务只能绑定 `127.0.0.1`
@@ -329,5 +344,5 @@ PYTHONPATH=src uv run python tests/fake_provider.py
 - 当前不启用 OCR、公式识别和图片提取；扫描件与公式密集页面质量有限
 - 解析并发为 5 个独立子进程，内存占用会随并发上升
 - 代码工作区当前是本地子进程执行，**不是安全沙箱**；不要运行不可信代码
-- 工作区尚未接入 Git checkpoint、Docker 沙箱、工具审批与实验记录
+- 工作区尚未接入 Git checkpoint、Docker 沙箱与实验记录
 - Docker 镜像尚未包含 `zhparser` / `pg_bigm`

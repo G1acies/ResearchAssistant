@@ -10,12 +10,14 @@ const STAGE_STYLES: Record<string, string> = {
   run: 'bg-muted text-foreground/70',
   rag: 'bg-foreground/10 text-foreground',
   llm: 'bg-primary/10 text-primary',
+  tool: 'bg-foreground/10 text-foreground/80',
 }
 
 function stageLabel(stage: string) {
   if (stage === 'rag') return 'RAG'
   if (stage === 'llm') return 'LLM'
   if (stage === 'run') return 'RUN'
+  if (stage === 'tool') return 'TOOL'
   return stage.toUpperCase()
 }
 
@@ -96,7 +98,7 @@ export function LogsPanel({ conversationId }: { conversationId?: string }) {
             </Badge>
           </div>
           <p className="mt-0.5 text-[9.5px] text-muted-foreground/50">
-            每 3 秒刷新 · 记录 RAG 检索与 LLM 调用
+            每 3 秒刷新 · 记录 RAG、工具调用与 LLM 调用
           </p>
         </div>
         <Button

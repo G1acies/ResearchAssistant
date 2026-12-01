@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { Check, Copy, RotateCcw, Sparkles, UserRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { ToolActivityList } from '@/components/chat/tool-activity'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatClock, formatCompactNumber } from '@/lib/utils'
@@ -120,6 +121,10 @@ export function MessageItem({ message, modelLabel, isStreaming, onRetry }: Messa
         ) : (
           <div className="text-[12px] text-muted-foreground/50">（空回复）</div>
         )}
+
+        {message.toolCalls && message.toolCalls.length > 0 ? (
+          <ToolActivityList activities={message.toolCalls} />
+        ) : null}
 
         {message.citations && message.citations.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-1.5">

@@ -2,7 +2,7 @@
 
 React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 
-已接入多会话聊天、Provider 管理、PDF 论文库、异步解析、带引用 RAG 与本地代码工作区。
+已接入多会话聊天、Provider 管理、PDF 论文库、异步解析、带引用 RAG、本地代码工作区与 Agent 读写工具。
 
 ## 已实现
 
@@ -26,6 +26,7 @@ React + TypeScript + Vite + Tailwind CSS + Zustand + React Router 的前端。
 - 工作区「代码」：项目级文件列表、新建/编辑/保存/删除、命令输入与输出查看
 - 代码面板显示共享数据集目录 `data/dataset` 与顶层条目，可复制路径；实验代码通过 `RA_DATASET_DIR` 读取
 - 聊天代码块只能「保存到工作区」，保存后自动打开代码面板；必须作为 `.py`/`.sh` 文件从工作区运行
+- Agent 工具卡片：展示文件读取、代码搜索、写入 Diff；写入操作在聊天中等待「允许 / 拒绝」
 - 代码执行目前是本地子进程，不是沙箱；界面会明确提示
 - 主题：默认浅色，支持深色；整体为黑白灰配色
 - 响应式侧边栏与工作区面板（上下文 / 日志 / 代码），未实现的功能入口暂不展示
@@ -78,7 +79,9 @@ pnpm build
 - 「日志」面板每 3 秒轮询 `/api/conversations/{id}/logs`，按 Run 分组展示。
 - 「代码」面板调用 `/api/workspace/*`；文件路径相对于项目工作区，后端负责路径校验。
 - 代码块的「保存到工作区」会调用 `PUT /api/workspace/file` 写入 `.py`/`.sh` 文件，然后通过 `workspace-store` 让右侧面板打开该文件；运行统一走 `/api/workspace/run`。
-- Rerank、Collection 分组、RAG 评测、Docker 沙箱与 Agent 工具循环尚未接入。
+- Agent 工具事件通过 SSE 的 `tool.call` / `tool.approval_required` / `tool.approval_resolved` / `tool.result` 更新消息里的工具卡片；写入审批调用 `/api/runs/{id}/tool-calls/{call_id}/approval`。
+- 工具卡片在当前页面会话中保留；消息内容尚未持久化工具调用块，刷新页面后只保留最终文本和日志。
+- Rerank、Collection 分组、RAG 评测、Docker 沙箱、实验记录与工具调用持久化尚未接入。
 
 ## 浏览器冒烟测试
 

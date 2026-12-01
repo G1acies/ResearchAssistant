@@ -1,7 +1,9 @@
 import asyncio
+import json
 import logging
 import time
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -12,12 +14,19 @@ from ra_api.config import get_settings
 from ra_api.crypto import decrypt_api_key
 from ra_api.db import SessionLocal
 from ra_api.models import Conversation, Message, ProviderConfig, Run
-from ra_api.providers.base import ProviderError
+from ra_api.providers.base import ProviderError, ToolCall
 from ra_api.providers.registry import build_provider
 from ra_api.services.events import append_event
 from ra_api.services.rag import format_context_prompt, retrieve
 from ra_api.services.run_logs import preview, record_run_log
 from ra_api.services.run_manager import RunCancelled, run_manager
+from ra_api.services.tools import (
+    ToolExecutionResult,
+    execute_tool,
+    is_write_tool,
+    preview_tool_call,
+    tool_schemas,
+)
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -27,6 +36,22 @@ def estimate_tokens(text: str) -> int:
     if not text.strip():
         return 0
     return max(1, len(text) // 3)
+
+
+def _clip(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}\n…（已截断）"
+
+
+def _safe_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in arguments.items():
+        if isinstance(value, str) and len(value) > 4000:
+            result[key] = f"{value[:4000]}…（已截断）"
+        else:
+            result[key] = value
+    return result
 
 
 def _merge_consecutive(messages: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -266,6 +291,9 @@ class ChatService:
                     message="本轮未启用论文库检索",
                 )
 
+            if settings.agent_tools_enabled:
+                system_prompt = f"{system_prompt}\n\n{settings.agent_tool_system_note}"
+
             provider = build_provider(
                 protocol=provider_config.protocol,
                 base_url=provider_config.base_url,
@@ -316,44 +344,94 @@ class ChatService:
                 await session.commit()
                 last_flush = time.monotonic()
 
+            tools = tool_schemas() if settings.agent_tools_enabled else None
+            working_messages: list[dict[str, Any]] = list(history)
+
             try:
-                async for chunk in provider.stream_chat(
-                    history,
-                    system=system_prompt,
-                ):
+                step = 0
+                while True:
+                    step += 1
+                    if step > settings.agent_max_steps:
+                        raise ProviderError(
+                            "Agent 超过最大工具调用步数，已停止。",
+                            code="agent_max_steps",
+                            status_code=502,
+                            retryable=False,
+                        )
+
+                    round_parts: list[str] = []
+                    tool_calls: list[ToolCall] = []
+                    async for chunk in provider.stream_chat(
+                        working_messages,
+                        system=system_prompt,
+                        tools=tools,
+                    ):
+                        if run_manager.is_cancelled(run.id):
+                            raise RunCancelled()
+                        if chunk.input_tokens is not None:
+                            usage_input = (usage_input or 0) + chunk.input_tokens
+                        if chunk.output_tokens is not None:
+                            usage_output = (usage_output or 0) + chunk.output_tokens
+                        if chunk.text:
+                            if not first_token_logged:
+                                first_token_logged = True
+                                await record_run_log(
+                                    run_id=run.id,
+                                    conversation_id=conversation.id,
+                                    stage="llm",
+                                    event="llm.first_token",
+                                    message="收到模型首个文本片段",
+                                    duration_ms=int(
+                                        (time.monotonic() - llm_started) * 1000
+                                    ),
+                                )
+                            round_parts.append(chunk.text)
+                            buffer.append(chunk.text)
+                        if chunk.tool_call is not None:
+                            tool_calls.append(chunk.tool_call)
+
+                        now = time.monotonic()
+                        if buffer and (
+                            now - last_flush >= 0.08 or sum(map(len, buffer)) >= 512
+                        ):
+                            await flush()
+
+                    await flush()
                     if run_manager.is_cancelled(run.id):
                         raise RunCancelled()
-                    if chunk.input_tokens is not None:
-                        usage_input = chunk.input_tokens
-                    if chunk.output_tokens is not None:
-                        usage_output = chunk.output_tokens
-                    if chunk.text:
-                        if not first_token_logged:
-                            first_token_logged = True
-                            await record_run_log(
-                                run_id=run.id,
-                                conversation_id=conversation.id,
-                                stage="llm",
-                                event="llm.first_token",
-                                message="收到模型首个文本片段",
-                                duration_ms=int(
-                                    (time.monotonic() - llm_started) * 1000
-                                ),
-                            )
-                        buffer.append(chunk.text)
+                    if not tool_calls:
+                        break
+                    if step >= settings.agent_max_steps:
+                        raise ProviderError(
+                            "Agent 达到最大工具调用步数，已停止。",
+                            code="agent_max_steps",
+                            status_code=502,
+                            retryable=False,
+                        )
 
-                    now = time.monotonic()
-                    if buffer and (now - last_flush >= 0.08 or sum(map(len, buffer)) >= 512):
-                        await flush()
-
-                await flush()
-                if run_manager.is_cancelled(run.id):
-                    raise RunCancelled()
+                    working_messages.append(
+                        provider.format_assistant_tool_message(
+                            "".join(round_parts), tool_calls
+                        )
+                    )
+                    tool_results: list[tuple[ToolCall, str]] = []
+                    for call in tool_calls:
+                        result = await self._run_tool(
+                            session,
+                            run=run,
+                            conversation=conversation,
+                            call=call,
+                            step=step,
+                        )
+                        tool_results.append((call, result.content))
+                    working_messages.extend(provider.format_tool_results(tool_results))
 
                 usage = {
                     "input_tokens": usage_input
                     if usage_input is not None
-                    else estimate_tokens("\n".join(message["content"] for message in history)),
+                    else estimate_tokens(
+                        "\n".join(str(message.get("content") or "") for message in history)
+                    ),
                     "output_tokens": usage_output
                     if usage_output is not None
                     else estimate_tokens(assistant.content),
@@ -449,6 +527,158 @@ class ChatService:
                     duration_ms=int((time.monotonic() - llm_started) * 1000),
                 )
                 await self._fail_run(run_id_value, assistant_id_value, message)
+
+    async def _run_tool(
+        self,
+        session: AsyncSession,
+        *,
+        run: Run,
+        conversation: Conversation,
+        call: ToolCall,
+        step: int,
+    ) -> ToolExecutionResult:
+        started = time.monotonic()
+        arguments = _safe_arguments(call.arguments)
+        payload = {
+            "call_id": call.id,
+            "name": call.name,
+            "arguments": arguments,
+            "step": step,
+            "risk": "write" if is_write_tool(call.name) else "read",
+        }
+        await append_event(
+            session,
+            run_id=run.id,
+            event_type="tool.call",
+            payload=payload,
+        )
+        await session.commit()
+        await record_run_log(
+            run_id=run.id,
+            conversation_id=conversation.id,
+            stage="tool",
+            event="tool.call",
+            message=f"调用工具 {call.name}",
+            payload=payload,
+        )
+
+        if is_write_tool(call.name):
+            diff = await preview_tool_call(
+                conversation.project_id, call.name, call.arguments
+            )
+            approval_payload = {
+                **payload,
+                "diff": _clip(diff or "", 8000),
+            }
+            await append_event(
+                session,
+                run_id=run.id,
+                event_type="tool.approval_required",
+                payload=approval_payload,
+            )
+            await session.commit()
+            await record_run_log(
+                run_id=run.id,
+                conversation_id=conversation.id,
+                stage="tool",
+                event="tool.approval_required",
+                message="写入工具等待用户确认",
+                payload=approval_payload,
+            )
+            approved = await run_manager.wait_for_approval(
+                run.id,
+                call.id,
+                timeout_seconds=settings.agent_tool_approval_timeout_seconds,
+            )
+            await append_event(
+                session,
+                run_id=run.id,
+                event_type="tool.approval_resolved",
+                payload={
+                    "call_id": call.id,
+                    "name": call.name,
+                    "approved": approved,
+                },
+            )
+            await session.commit()
+            await record_run_log(
+                run_id=run.id,
+                conversation_id=conversation.id,
+                stage="tool",
+                event="tool.approval_resolved",
+                message="用户允许写入" if approved else "用户拒绝或审批超时",
+                level="info" if approved else "warning",
+                payload={"call_id": call.id, "name": call.name, "approved": approved},
+            )
+            if not approved:
+                result = ToolExecutionResult(
+                    ok=False,
+                    content=json.dumps(
+                        {"ok": False, "error": "用户拒绝或审批超时"},
+                        ensure_ascii=False,
+                    ),
+                    summary="用户拒绝或审批超时",
+                )
+                await self._finish_tool(
+                    session,
+                    run=run,
+                    conversation=conversation,
+                    call=call,
+                    result=result,
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                )
+                return result
+
+        result = await execute_tool(
+            conversation.project_id, call.name, call.arguments
+        )
+        await self._finish_tool(
+            session,
+            run=run,
+            conversation=conversation,
+            call=call,
+            result=result,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+        return result
+
+    async def _finish_tool(
+        self,
+        session: AsyncSession,
+        *,
+        run: Run,
+        conversation: Conversation,
+        call: ToolCall,
+        result: ToolExecutionResult,
+        duration_ms: int,
+    ) -> None:
+        payload = {
+            "call_id": call.id,
+            "name": call.name,
+            "risk": "write" if is_write_tool(call.name) else "read",
+            "ok": result.ok,
+            "summary": result.summary,
+            "content": _clip(result.content, 6000),
+            "diff": _clip(result.diff or "", 8000),
+            "duration_ms": duration_ms,
+        }
+        await append_event(
+            session,
+            run_id=run.id,
+            event_type="tool.result",
+            payload=payload,
+        )
+        await session.commit()
+        await record_run_log(
+            run_id=run.id,
+            conversation_id=conversation.id,
+            stage="tool",
+            event="tool.result",
+            level="info" if result.ok else "warning",
+            message=result.summary,
+            payload=payload,
+            duration_ms=duration_ms,
+        )
 
     async def _fail_session(
         self,

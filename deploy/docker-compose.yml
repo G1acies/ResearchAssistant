@@ -10,8 +10,8 @@ services:
       - ../data/postgres:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
     ports:
-      # 0.0.0.0 allows LAN access. Set RA_DB_BIND_ADDRESS=127.0.0.1 in
-      # deploy/.env to restrict it to the local machine again.
+      # Keep PostgreSQL on the local machine by default. Only set
+      # RA_DB_BIND_ADDRESS=0.0.0.0 if you intentionally want LAN access.
       - "${RA_DB_BIND_ADDRESS:-127.0.0.1}:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ra -d research_assistant"]

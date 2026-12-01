@@ -10,6 +10,7 @@ class RunManager:
     def __init__(self) -> None:
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._cancelled: set[UUID] = set()
+        self._approvals: dict[tuple[UUID, str], asyncio.Future[bool]] = {}
 
     def register(self, run_id: UUID, task: asyncio.Task[None]) -> None:
         self._cancelled.discard(run_id)
@@ -28,6 +29,27 @@ class RunManager:
         if task is None:
             return False
         task.cancel()
+        return True
+
+    async def wait_for_approval(
+        self, run_id: UUID, call_id: str, *, timeout_seconds: float
+    ) -> bool:
+        loop = asyncio.get_running_loop()
+        key = (run_id, call_id)
+        future: asyncio.Future[bool] = loop.create_future()
+        self._approvals[key] = future
+        try:
+            return await asyncio.wait_for(future, timeout=timeout_seconds)
+        except TimeoutError:
+            return False
+        finally:
+            self._approvals.pop(key, None)
+
+    def resolve_approval(self, run_id: UUID, call_id: str, approved: bool) -> bool:
+        future = self._approvals.get((run_id, call_id))
+        if future is None or future.done():
+            return False
+        future.set_result(approved)
         return True
 
     @property

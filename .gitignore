@@ -17,6 +17,15 @@ desktop.ini
 !.env.example
 *.local
 deploy/.env
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+credentials*.json
+.netrc
+.npmrc
+.pypirc
 
 # Node / frontend
 node_modules/

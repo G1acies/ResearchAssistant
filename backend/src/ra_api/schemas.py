@@ -340,6 +340,10 @@ class WorkspaceRunIn(BaseModel):
     timeout_seconds: int | None = Field(default=None, ge=1, le=600)
 
 
+class ToolApprovalIn(BaseModel):
+    approved: bool
+
+
 class WorkspaceRunOut(BaseModel):
     command: str
     cwd: str

@@ -61,6 +61,18 @@ class Settings(BaseSettings):
     provider_timeout_seconds: float = 300.0
     provider_connect_timeout_seconds: float = 10.0
 
+    agent_tools_enabled: bool = True
+    agent_max_steps: int = 8
+    agent_tool_approval_timeout_seconds: int = 600
+    agent_tool_system_note: str = (
+        "你可以使用工作区工具读写项目代码。只在需要查看或修改项目代码时调用工具，"
+        "普通问答不要调用。读取文件优先使用 read_file，"
+        "修改现有文件优先使用 edit_file，只有新建或整体重写时才使用 write_file。"
+        "工具路径必须相对于项目工作区；不要访问工作区外的文件。"
+        "写入工具会先请求用户确认；用户拒绝时不要重复尝试，改为说明原因。"
+        "不要编造工具结果，只有实际调用工具后才能声称读取或修改了文件。"
+    )
+
     max_pdf_size_mb: int = 100
     upload_chunk_size: int = 1024 * 1024
     parse_max_pages: int = 100
