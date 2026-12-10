@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from ra_api.schemas import (
     MessageOut,
     RunLogOut,
 )
+from ra_api.services.workspaces import get_workspace, resolve_workspace
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -51,6 +52,14 @@ async def create_conversation(
     session: AsyncSession = Depends(get_session),
 ) -> ConversationSummary:
     project = await default_project(session)
+    try:
+        workspace = await resolve_workspace(
+            session,
+            project_id=project.id,
+            workspace_id=payload.workspace_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     provider: ProviderConfig | None = None
     if payload.provider_config_id is not None:
@@ -67,6 +76,7 @@ async def create_conversation(
     conversation = Conversation(
         project_id=project.id,
         provider_config_id=provider.id if provider else None,
+        workspace_id=workspace.id,
         title=(payload.title or "新会话").strip() or "新会话",
         model_id=model_id,
         use_rag=payload.use_rag,
@@ -152,6 +162,15 @@ async def update_conversation(
         conversation.pinned = payload.pinned
     if payload.use_rag is not None:
         conversation.use_rag = payload.use_rag
+    if payload.workspace_id is not None:
+        workspace = await get_workspace(
+            session,
+            workspace_id=payload.workspace_id,
+            project_id=project.id,
+        )
+        if workspace is None:
+            raise HTTPException(status_code=404, detail="工作区不存在")
+        conversation.workspace_id = workspace.id
     if "model_id" in payload.model_fields_set:
         conversation.model_id = payload.model_id
         conversation.model_confirmed = True

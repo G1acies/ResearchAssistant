@@ -4,8 +4,8 @@ import fnmatch
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 from ra_api.providers.base import ToolSchema
 from ra_api.services import workspace as workspace_service
@@ -161,15 +161,15 @@ def _unified_diff(path: str, before: str, after: str) -> str:
     return text
 
 
-def _read_existing(project_id: UUID, path: str) -> str:
+def _read_existing(root: Path, path: str) -> str:
     try:
-        return workspace_service.read_workspace_file(project_id, path).content
+        return workspace_service.read_workspace_file(root, path).content
     except WorkspaceError:
         return ""
 
 
 async def preview_tool_call(
-    project_id: UUID,
+    root: Path,
     name: str,
     arguments: dict[str, Any],
 ) -> str | None:
@@ -180,11 +180,11 @@ async def preview_tool_call(
     if not path:
         return None
     if name == "write_file":
-        before = await asyncio.to_thread(_read_existing, project_id, path)
+        before = await asyncio.to_thread(_read_existing, root, path)
         after = str(arguments.get("content") or "")
         return _unified_diff(path, before, after)
     if name == "edit_file":
-        before = await asyncio.to_thread(_read_existing, project_id, path)
+        before = await asyncio.to_thread(_read_existing, root, path)
         old = str(arguments.get("old") or "")
         new = str(arguments.get("new") or "")
         replace_all = bool(arguments.get("replace_all"))
@@ -196,7 +196,7 @@ async def preview_tool_call(
 
 
 async def execute_tool(
-    project_id: UUID,
+    root: Path,
     name: str,
     arguments: dict[str, Any],
 ) -> ToolExecutionResult:
@@ -204,15 +204,15 @@ async def execute_tool(
         return _error(f"未知工具：{name}")
     try:
         if name == "list_files":
-            return await asyncio.to_thread(_list_files, project_id, arguments)
+            return await asyncio.to_thread(_list_files, root, arguments)
         if name == "read_file":
-            return await asyncio.to_thread(_read_file, project_id, arguments)
+            return await asyncio.to_thread(_read_file, root, arguments)
         if name == "search_code":
-            return await asyncio.to_thread(_search_code, project_id, arguments)
+            return await asyncio.to_thread(_search_code, root, arguments)
         if name == "write_file":
-            return await asyncio.to_thread(_write_file, project_id, arguments)
+            return await asyncio.to_thread(_write_file, root, arguments)
         if name == "edit_file":
-            return await asyncio.to_thread(_edit_file, project_id, arguments)
+            return await asyncio.to_thread(_edit_file, root, arguments)
     except WorkspaceError as exc:
         return _error(str(exc))
     except OSError as exc:
@@ -222,12 +222,12 @@ async def execute_tool(
     return _error(f"未知工具：{name}")
 
 
-def _list_files(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResult:
+def _list_files(root: Path, arguments: dict[str, Any]) -> ToolExecutionResult:
     prefix = str(arguments.get("path") or "").strip().lstrip("./")
     limit = int(arguments.get("limit") or 200)
     limit = max(1, min(limit, 500))
 
-    files = workspace_service.list_workspace_files(project_id)
+    files = workspace_service.list_workspace_files(root)
     if prefix:
         normalized = prefix.rstrip("/") + "/"
         files = [
@@ -249,12 +249,12 @@ def _list_files(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionRes
     )
 
 
-def _read_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResult:
+def _read_file(root: Path, arguments: dict[str, Any]) -> ToolExecutionResult:
     path = str(arguments.get("path") or "").strip()
     if not path:
         return _error("path 不能为空")
 
-    file = workspace_service.read_workspace_file(project_id, path)
+    file = workspace_service.read_workspace_file(root, path)
     lines = file.content.splitlines()
     total_lines = len(lines)
     start = int(arguments.get("start_line") or 1)
@@ -284,7 +284,7 @@ def _read_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResu
     )
 
 
-def _search_code(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResult:
+def _search_code(root: Path, arguments: dict[str, Any]) -> ToolExecutionResult:
     query = str(arguments.get("query") or "")
     if not query:
         return _error("query 不能为空")
@@ -300,14 +300,14 @@ def _search_code(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionRe
 
     matches: list[dict[str, Any]] = []
     truncated = False
-    for item in workspace_service.list_workspace_files(project_id):
+    for item in workspace_service.list_workspace_files(root):
         if glob_filter and not fnmatch.fnmatch(item.path, glob_filter):
             continue
         if item.size > max_bytes:
             continue
         try:
             content = workspace_service.read_workspace_file(
-                project_id, item.path
+                root, item.path
             ).content
         except WorkspaceError:
             continue
@@ -335,7 +335,7 @@ def _search_code(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionRe
     )
 
 
-def _write_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResult:
+def _write_file(root: Path, arguments: dict[str, Any]) -> ToolExecutionResult:
     path = str(arguments.get("path") or "").strip()
     content = str(arguments.get("content") or "")
     if not path:
@@ -343,9 +343,9 @@ def _write_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionRes
     if not content.strip():
         return _error("content 不能为空")
 
-    before = _read_existing(project_id, path)
+    before = _read_existing(root, path)
     diff = _unified_diff(path, before, content)
-    written = workspace_service.write_workspace_file(project_id, path, content)
+    written = workspace_service.write_workspace_file(root, path, content)
     payload = {
         "ok": True,
         "path": written.path,
@@ -360,7 +360,7 @@ def _write_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionRes
     )
 
 
-def _edit_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResult:
+def _edit_file(root: Path, arguments: dict[str, Any]) -> ToolExecutionResult:
     path = str(arguments.get("path") or "").strip()
     old = str(arguments.get("old") or "")
     new = str(arguments.get("new") or "")
@@ -372,7 +372,7 @@ def _edit_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResu
     if old == new:
         return _error("old 与 new 相同，没有需要修改的内容")
 
-    file = workspace_service.read_workspace_file(project_id, path)
+    file = workspace_service.read_workspace_file(root, path)
     count = file.content.count(old)
     if count == 0:
         return _error(f"{path} 中没有找到要替换的文本")
@@ -388,7 +388,7 @@ def _edit_file(project_id: UUID, arguments: dict[str, Any]) -> ToolExecutionResu
         else file.content.replace(old, new, 1)
     )
     diff = _unified_diff(path, file.content, updated)
-    written = workspace_service.write_workspace_file(project_id, path, updated)
+    written = workspace_service.write_workspace_file(root, path, updated)
     payload = {
         "ok": True,
         "path": written.path,

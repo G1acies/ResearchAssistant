@@ -13,6 +13,7 @@ FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流
   - API Key 使用 Fernet 加密入库，接口只返回掩码
   - `POST /api/providers/{id}/test` 做一次真实流式连通性检查
 - 会话 CRUD 与消息历史
+- 删除单条问答：`DELETE /api/conversations/{id}/messages/{message_id}`，同时删除对应 Run、RunEvent、RunLog 和引用
 - 发送消息后创建 Run，后台流式调用模型
 - SSE 事件流：`run.started` / `message.delta` / `message.completed` / `run.completed` / `message.failed` / `run.failed` / `run.cancelled`
 - 停止生成：`POST /api/runs/{id}/cancel`
@@ -60,9 +61,14 @@ FastAPI + PostgreSQL 后端：Provider 配置、会话/消息持久化、SSE 流
   - 文件为纯文本，一行一个事件，包含时间、阶段、事件、Run、耗时、消息和 JSON payload
   - 文件日志不自动轮转，也不随会话删除；需要时手动清理 `data/logs/`
 - 代码工作区（阶段三预览）
-  - 项目级目录 `data/workspace/{project_id}/`，与论文文件 `data/files` 分离
-  - `GET /api/workspace/files` 列出文件；`GET/PUT/DELETE /api/workspace/file?path=` 读写删除
-  - `POST /api/workspace/run` 在项目工作区执行命令，返回退出码、stdout、stderr、耗时与超时标记
+  - 一个研究项目支持多个 workspace，会话通过 `workspace_id` 绑定其中一个
+  - 所有工作区位于 `data/workspace/{workspace_id}/`，只有一层哈希目录
+  - 旧版工作区目录在首次访问时自动迁移
+  - `GET/POST/PATCH/DELETE /api/workspaces` 列出、创建、重命名、删除工作区
+  - 删除工作区时关联会话自动迁移到默认工作区，目录文件一并删除
+  - `GET /api/workspace/files?workspace_id=` 列出文件；`GET/PUT/DELETE /api/workspace/file?path=&workspace_id=` 读写删除
+  - `POST /api/workspace/run` 在指定工作区执行命令，返回退出码、stdout、stderr、耗时与超时标记
+  - 切换会话的 `workspace_id` 后，代码面板与 Agent 工具都会使用新工作区
   - 不提供“直接运行聊天代码”的接口；聊天代码块只能保存为工作区文件，再由用户在代码面板运行
   - 路径校验拒绝绝对路径、`..`、`.git` 与符号链接逃逸；单文件默认上限 1 MB
   - 命令默认超时 60 秒，输出默认截断到 100k 字符；环境变量只保留必要项并注入 `PYTHONPATH`
@@ -238,20 +244,28 @@ curl "$BASE/conversations/<conversation_id>/logs?limit=200"
 代码工作区：
 
 ```bash
-# 文件列表
-curl "$BASE/workspace/files"
+# 工作区列表 / 创建 / 重命名
+curl "$BASE/workspaces"
+curl -X POST "$BASE/workspaces" \
+  -H 'Content-Type: application/json' -d '{"name":"实验仓库 A"}'
+curl -X PATCH "$BASE/workspaces/<workspace_id>" \
+  -H 'Content-Type: application/json' -d '{"name":"新名称"}'
+curl -X DELETE "$BASE/workspaces/<workspace_id>"
 
-# 写入 / 读取 / 删除（路径相对于项目工作区）
+# 文件列表（不传 workspace_id 时使用默认工作区）
+curl "$BASE/workspace/files?workspace_id=<workspace_id>"
+
+# 写入 / 读取 / 删除（路径相对于工作区）
 curl -X PUT "$BASE/workspace/file" \
   -H 'Content-Type: application/json' \
-  -d '{"path":"src/train.py","content":"print(\"hello\")\n"}'
-curl "$BASE/workspace/file?path=src%2Ftrain.py"
-curl -X DELETE "$BASE/workspace/file?path=src%2Ftrain.py"
+  -d '{"path":"src/train.py","content":"print(\"hello\")\n","workspace_id":"<workspace_id>"}'
+curl "$BASE/workspace/file?path=src%2Ftrain.py&workspace_id=<workspace_id>"
+curl -X DELETE "$BASE/workspace/file?path=src%2Ftrain.py&workspace_id=<workspace_id>"
 
 # 执行命令
 curl -X POST "$BASE/workspace/run" \
   -H 'Content-Type: application/json' \
-  -d '{"command":"python src/train.py","timeout_seconds":60}'
+  -d '{"command":"python src/train.py","timeout_seconds":60,"workspace_id":"<workspace_id>"}'
 
 # 数据集目录与顶层条目
 curl "$BASE/datasets"
@@ -298,7 +312,7 @@ curl -X DELETE "$BASE/embedding-configs/<config_id>"
 - 数据目录：`RA_DATA_DIR`，默认仓库根目录 `data/`；相对路径按仓库根目录解析
 - PDF 存储：`data/files/projects/{project_id}/papers/{paper_id}/original.pdf`
 - 解析产物：同目录下的 `document.json`、`parsed.md`
-- 代码工作区：`data/workspace/{project_id}/`
+- 代码工作区：`data/workspace/{workspace_id}/`
 - 共享数据集：`data/dataset/`（可用 `RA_DATASET_DIR` 覆盖；约定只读）
 - 分块与向量：PostgreSQL `chunk`、`chunk_embedding`（pgvector）
 - 上传大小上限：`RA_MAX_PDF_SIZE_MB`，默认 100 MB
@@ -344,5 +358,6 @@ PYTHONPATH=src uv run python tests/fake_provider.py
 - 当前不启用 OCR、公式识别和图片提取；扫描件与公式密集页面质量有限
 - 解析并发为 5 个独立子进程，内存占用会随并发上升
 - 代码工作区当前是本地子进程执行，**不是安全沙箱**；不要运行不可信代码
+- 工作区支持创建/切换/重命名/删除；删除默认工作区会被拒绝
 - 工作区尚未接入 Git checkpoint、Docker 沙箱与实验记录
 - Docker 镜像尚未包含 `zhparser` / `pg_bigm`

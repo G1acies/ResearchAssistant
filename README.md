@@ -10,7 +10,9 @@
 ![PostgreSQL](https://img.shields.io/badge/postgresql-16%20%2B%20pgvector-336791)
 
 ---
+项目演示：https://www.bilibili.com/video/BV1MhCLzJEHv/
 
+---
 ## 目录
 
 - [为什么做这个项目](#为什么做这个项目)
@@ -38,7 +40,7 @@
 ResearchAssistant 把三件事放在同一个工作台：
 
 1. **读论文**：PDF 入库、异步解析、结构感知分块，回答带页码和原文片段。
-2. **改代码**：项目级代码工作区，Agent 可以读文件、搜索、生成 Diff、经用户批准后修改。
+2. **改代码**：代码工作区，Agent 可以读文件、搜索、生成 Diff、经用户批准后修改。
 3. **做实验**：在工作区运行脚本，使用共享数据集，保留日志和产物。
 
 设计原则：
@@ -55,6 +57,7 @@ ResearchAssistant 把三件事放在同一个工作台：
 ### 对话与模型
 
 - 多会话：新建、切换、搜索、重命名、置顶、删除
+- 单条问答删除：同时删除对应回答、Run、引用和运行日志
 - 真实 SSE 流式输出，支持停止生成与重新生成
 - 会话与消息持久化到 PostgreSQL，刷新后恢复
 - Provider 管理：Anthropic / OpenAI 兼容协议、Base URL、模型名、连接测试
@@ -78,7 +81,13 @@ ResearchAssistant 把三件事放在同一个工作台：
 
 ### 代码工作区
 
-- 项目级目录 `data/workspace/{project_id}/`
+- 一个工作台可以创建多个代码工作区，每个会话绑定自己的 workspace
+- 所有工作区直接位于 `data/workspace/{workspace_id}/`，只有一层哈希目录
+- 旧版 `data/workspace/{project_id}` 与 `data/workspaces/{project_id}/{workspace_id}`
+  会在首次访问时自动迁移到新位置
+- 左上角显示当前工作区真实路径，包括 project/workspace 的哈希目录
+- 代码面板可切换、新建、重命名、删除 workspace；删除后关联会话迁移到默认工作区
+- 切换 workspace 会同步更新当前会话绑定
 - 文件新建、编辑、保存、删除
 - 命令执行、退出码、耗时、stdout/stderr 查看
 - 聊天代码块可「保存到工作区」，再从代码面板运行
@@ -312,7 +321,7 @@ data/
 │       ├── parsed.md
 │       └── parse.log
 ├── workspace/
-│   └── {project_id}/                 # 项目代码工作区
+│   └── {workspace_id}/               # 每个代码工作区一个目录
 │       ├── src/
 │       ├── outputs/
 │       └── best_cifar10_cnn.pth
@@ -325,7 +334,7 @@ data/
 
 - `data/` 不进入 Git。
 - 数据集在实验执行时通过 `RA_DATASET_DIR` 注入。
-- 代码工作区按项目隔离，不按会话隔离。
+- 一个工作台可包含多个代码工作区，每个会话绑定其中一个。
 - 删除会话不会删除工作区文件或实验产物。
 
 ---
@@ -345,10 +354,11 @@ data/
 ### 代码实验
 
 1. 打开右侧「工作区 → 代码」。
-2. 新建或选择文件，编写脚本。
-3. 在命令栏输入 `python train.py`。
-4. 查看退出码、耗时和输出。
-5. 数据集通过 `os.environ["RA_DATASET_DIR"]` 读取。
+2. 在顶部选择已有 workspace，或点 `+` 新建一个；切换会更新当前会话绑定。
+3. 新建或选择文件，编写脚本。
+4. 在命令栏输入 `python train.py`。
+5. 查看退出码、耗时和输出。
+6. 数据集通过 `os.environ["RA_DATASET_DIR"]` 读取。
 
 ```python
 import os
@@ -419,12 +429,14 @@ tool.result
 | POST | `/api/conversations/{id}/messages` | 发送消息，创建 Run |
 | GET | `/api/runs/{id}/events` | SSE 事件流 |
 | POST | `/api/runs/{id}/cancel` | 停止生成 |
+| DELETE | `/api/conversations/{id}/messages/{message_id}` | 删除一条问答 |
 | POST | `/api/runs/{id}/tool-calls/{call_id}/approval` | 工具写入审批 |
 | GET/POST | `/api/papers` | 论文上传与列表 |
 | GET | `/api/papers/{id}/file` | PDF 文件，支持 Range |
 | POST | `/api/papers/{id}/parse` | 异步解析 |
 | POST | `/api/papers/{id}/index` | 重建索引 |
 | GET/POST | `/api/embedding-configs` | Embedding 配置 |
+| GET/POST/PATCH/DELETE | `/api/workspaces` | 代码工作区列表、创建、重命名与删除 |
 | GET | `/api/workspace/files` | 列出工作区文件 |
 | GET/PUT/DELETE | `/api/workspace/file` | 读取 / 写入 / 删除文件 |
 | POST | `/api/workspace/run` | 执行工作区命令 |
@@ -461,7 +473,7 @@ tool.result
 
 ## 当前限制
 
-- 只有默认项目，没有多项目切换
+- 前端只展示工作区，不区分项目；后端目前仍只有一个内部项目
 - 单实例、单 Uvicorn worker；不要开多个 worker
 - 代码执行是本地子进程，不是沙箱
 - 数据集“只读”目前只是约定，本地命令仍可写入；接入 Docker 后使用只读挂载

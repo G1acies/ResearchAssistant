@@ -104,6 +104,7 @@ class ProviderTestOut(BaseModel):
 class ConversationCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     provider_config_id: UUID | None = None
+    workspace_id: UUID | None = None
     model_id: str | None = Field(default=None, max_length=200)
     use_rag: bool = True
 
@@ -111,6 +112,7 @@ class ConversationCreate(BaseModel):
 class ConversationUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     provider_config_id: UUID | None = None
+    workspace_id: UUID | None = None
     model_id: str | None = Field(default=None, max_length=200)
     archived: bool | None = None
     pinned: bool | None = None
@@ -124,6 +126,7 @@ class ConversationSummary(BaseModel):
     title: str
     message_count: int = 0
     provider_config_id: UUID | None
+    workspace_id: UUID | None
     model_id: str | None
     archived: bool
     pinned: bool
@@ -169,6 +172,10 @@ class SendMessageResponse(BaseModel):
     run_id: UUID
     user_message: MessageOut
     assistant_message: MessageOut
+
+
+class MessageDeleteResponse(BaseModel):
+    deleted_message_ids: list[UUID]
 
 
 class RunOut(BaseModel):
@@ -330,14 +337,54 @@ class WorkspaceFileContentOut(WorkspaceFileOut):
     content: str
 
 
+class WorkspaceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("工作区名称不能为空")
+        return cleaned
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("工作区名称不能为空")
+        return cleaned
+
+
+class WorkspaceOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    name: str
+    is_default: bool
+    conversation_count: int = 0
+    root: str
+    display_path: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class WorkspaceFileWriteIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)
     content: str = Field(max_length=2_000_000)
+    workspace_id: UUID | None = None
 
 
 class WorkspaceRunIn(BaseModel):
     command: str = Field(min_length=1, max_length=4000)
     timeout_seconds: int | None = Field(default=None, ge=1, le=600)
+    workspace_id: UUID | None = None
 
 
 class ToolApprovalIn(BaseModel):

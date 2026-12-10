@@ -10,6 +10,7 @@ import { useChatStore } from '@/stores/chat-store'
 import { usePaperStore } from '@/stores/paper-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
+import { useWorkspaceStore } from '@/stores/workspace-store'
 
 const SettingsDialog = lazy(() =>
   import('@/components/settings/settings-dialog').then((module) => ({
@@ -33,6 +34,7 @@ export function AppShell() {
   const loadProviders = useSettingsStore((state) => state.loadProviders)
   const loadConversations = useChatStore((state) => state.loadConversations)
   const loadPapers = usePaperStore((state) => state.loadPapers)
+  const loadWorkspaces = useWorkspaceStore((state) => state.loadWorkspaces)
   const chatError = useChatStore((state) => state.error)
   const providerError = useSettingsStore((state) => state.providerError)
   const clearChatError = useChatStore((state) => state.clearError)
@@ -42,7 +44,8 @@ export function AppShell() {
     void loadProviders()
     void loadConversations()
     void loadPapers()
-  }, [loadProviders, loadConversations, loadPapers])
+    void loadWorkspaces()
+  }, [loadProviders, loadConversations, loadPapers, loadWorkspaces])
 
   const error = chatError ?? providerError
   const clearError = chatError ? clearChatError : clearProviderError

@@ -15,6 +15,7 @@ from ra_api.api import (
     providers,
     runs,
     workspace,
+    workspaces,
 )
 from ra_api.config import get_settings
 from ra_api.db import (
@@ -90,6 +91,7 @@ app.include_router(papers.router, prefix=settings.api_prefix)
 app.include_router(conversations.router, prefix=settings.api_prefix)
 app.include_router(messages.router, prefix=settings.api_prefix)
 app.include_router(runs.router, prefix=settings.api_prefix)
+app.include_router(workspaces.router, prefix=settings.api_prefix)
 app.include_router(workspace.router, prefix=settings.api_prefix)
 
 

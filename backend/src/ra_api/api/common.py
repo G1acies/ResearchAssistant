@@ -67,6 +67,7 @@ def conversation_summary(conversation: Conversation, message_count: int) -> Conv
         title=conversation.title,
         message_count=message_count,
         provider_config_id=conversation.provider_config_id,
+        workspace_id=conversation.workspace_id,
         model_id=conversation.model_id,
         archived=conversation.archived,
         pinned=conversation.pinned,

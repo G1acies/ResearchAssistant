@@ -6,10 +6,9 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from uuid import UUID
 
 from ra_api.config import get_settings
-from ra_api.services.storage import data_root, dataset_root
+from ra_api.services.storage import dataset_root
 
 settings = get_settings()
 
@@ -82,19 +81,13 @@ class WorkspaceRunResult:
     truncated: bool
 
 
-def workspace_root(project_id: UUID) -> Path:
-    root = data_root() / "workspace" / str(project_id)
-    root.mkdir(parents=True, exist_ok=True)
-    return root.resolve()
-
-
 def resolve_workspace_path(
-    project_id: UUID,
+    root: Path,
     relative_path: str,
     *,
     must_exist: bool = False,
 ) -> Path:
-    """Resolve a user-provided relative path inside the project workspace.
+    """Resolve a user-provided relative path inside a workspace root.
 
     The check is intentionally strict: absolute paths, parent traversal,
     hidden git/temp directories, and symlinks escaping the workspace are all
@@ -112,7 +105,7 @@ def resolve_workspace_path(
     if any(part in {".git", ".ra_tmp"} for part in parts):
         raise WorkspaceError("该目录不可访问")
 
-    root = workspace_root(project_id)
+    root = root.resolve()
     path = (root / raw).resolve()
     if path != root and root not in path.parents:
         raise WorkspaceError("非法的文件路径")
@@ -121,8 +114,8 @@ def resolve_workspace_path(
     return path
 
 
-def list_workspace_files(project_id: UUID) -> list[WorkspaceFileInfo]:
-    root = workspace_root(project_id)
+def list_workspace_files(root: Path) -> list[WorkspaceFileInfo]:
+    root = root.resolve()
     files: list[WorkspaceFileInfo] = []
     max_files = settings.workspace_max_files
 
@@ -155,8 +148,8 @@ def list_workspace_files(project_id: UUID) -> list[WorkspaceFileInfo]:
     return files
 
 
-def read_workspace_file(project_id: UUID, relative_path: str) -> WorkspaceFileContent:
-    path = resolve_workspace_path(project_id, relative_path, must_exist=True)
+def read_workspace_file(root: Path, relative_path: str) -> WorkspaceFileContent:
+    path = resolve_workspace_path(root, relative_path, must_exist=True)
     if not path.is_file():
         raise WorkspaceError("不是文件")
 
@@ -183,7 +176,7 @@ def read_workspace_file(project_id: UUID, relative_path: str) -> WorkspaceFileCo
 
 
 def write_workspace_file(
-    project_id: UUID, relative_path: str, content: str
+    root: Path, relative_path: str, content: str
 ) -> WorkspaceFileContent:
     encoded = content.encode("utf-8")
     if len(encoded) > settings.workspace_max_file_bytes:
@@ -191,13 +184,13 @@ def write_workspace_file(
             f"文件超过大小限制（最大 {settings.workspace_max_file_bytes // 1024} KB）"
         )
 
-    path = resolve_workspace_path(project_id, relative_path)
+    path = resolve_workspace_path(root, relative_path)
     if path.exists() and path.is_dir():
         raise WorkspaceError("该路径是目录，不能写入文件")
     path.parent.mkdir(parents=True, exist_ok=True)
 
     # Re-check after creating parents: a symlink could have appeared.
-    root = workspace_root(project_id)
+    root = root.resolve()
     parent = path.parent.resolve()
     if parent != root and root not in parent.parents:
         raise WorkspaceError("非法的文件路径")
@@ -218,14 +211,14 @@ def write_workspace_file(
     )
 
 
-def delete_workspace_file(project_id: UUID, relative_path: str) -> None:
-    path = resolve_workspace_path(project_id, relative_path, must_exist=True)
+def delete_workspace_file(root: Path, relative_path: str) -> None:
+    path = resolve_workspace_path(root, relative_path, must_exist=True)
     if path.is_dir():
         raise WorkspaceError("暂不支持删除目录")
     path.unlink()
 
 
-def _sandbox_env(workspace: Path) -> dict[str, str]:
+def _sandbox_env(root: Path) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key in SAFE_ENV_KEYS}
     # Prefer the interpreter running the API so `python` resolves consistently
     # in both Docker and PyCharm. Users can still call `python3` explicitly.
@@ -235,7 +228,7 @@ def _sandbox_env(workspace: Path) -> dict[str, str]:
         {
             "PYTHONUNBUFFERED": "1",
             "PYTHONIOENCODING": "utf-8",
-            "PYTHONPATH": str(workspace),
+            "PYTHONPATH": str(root),
             "MPLBACKEND": "Agg",
             "RA_DATASET_DIR": str(dataset_root()),
         }
@@ -262,7 +255,7 @@ def _truncate_output(text: str, limit: int) -> tuple[str, bool]:
 
 
 async def run_command(
-    project_id: UUID,
+    root: Path,
     command: str,
     *,
     timeout_seconds: int | None = None,
@@ -273,7 +266,7 @@ async def run_command(
     if len(cleaned) > 4000:
         raise WorkspaceError("命令过长")
 
-    root = workspace_root(project_id)
+    root = await asyncio.to_thread(root.resolve)
     timeout = timeout_seconds or settings.workspace_run_timeout_seconds
     timeout = max(1, min(timeout, settings.workspace_max_timeout_seconds))
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { Check, Copy, RotateCcw, Sparkles, UserRound } from 'lucide-react'
+import { Check, Copy, RotateCcw, Sparkles, Trash2, UserRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ToolActivityList } from '@/components/chat/tool-activity'
 import { Badge } from '@/components/ui/badge'
@@ -16,9 +16,16 @@ interface MessageItemProps {
   modelLabel?: string
   isStreaming: boolean
   onRetry?: () => void
+  onDelete?: () => void
 }
 
-export function MessageItem({ message, modelLabel, isStreaming, onRetry }: MessageItemProps) {
+export function MessageItem({
+  message,
+  modelLabel,
+  isStreaming,
+  onRetry,
+  onDelete,
+}: MessageItemProps) {
   const [copied, setCopied] = useState(false)
 
   async function handleCopy() {
@@ -94,6 +101,18 @@ export function MessageItem({ message, modelLabel, isStreaming, onRetry }: Messa
                 aria-label="重新生成"
               >
                 <RotateCcw className="size-3.5" />
+              </Button>
+            ) : null}
+            {onDelete && !isStreaming ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-7 text-muted-foreground hover:text-destructive"
+                onClick={onDelete}
+                aria-label="删除这条问答"
+                title="删除这条问答"
+              >
+                <Trash2 className="size-3.5" />
               </Button>
             ) : null}
           </div>

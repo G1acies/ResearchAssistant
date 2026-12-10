@@ -5,7 +5,9 @@ import {
   Copy,
   Database,
   FileCode2,
+  FolderOpen,
   Loader2,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -36,15 +38,35 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function CodePanel({ initialPath }: { initialPath?: string | null }) {
+interface CodePanelProps {
+  initialPath?: string | null
+  workspaceId?: string | null
+  onWorkspaceChange?: (workspaceId: string) => void
+}
+
+export function CodePanel({
+  initialPath,
+  workspaceId,
+  onWorkspaceChange,
+}: CodePanelProps) {
   const outputRef = useRef<HTMLDivElement>(null)
   const clearOpenFile = useWorkspaceStore((state) => state.clearOpenFile)
+  const workspaces = useWorkspaceStore((state) => state.workspaces)
+  const createWorkspace = useWorkspaceStore((state) => state.createWorkspace)
+  const renameWorkspace = useWorkspaceStore((state) => state.renameWorkspace)
+  const deleteWorkspace = useWorkspaceStore((state) => state.deleteWorkspace)
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
+  const activeWorkspacePath = activeWorkspace
+    ? (activeWorkspace.display_path ??
+      `./data/workspace/${activeWorkspace.id}`)
+    : null
   const [files, setFiles] = useState<WorkspaceFile[]>([])
   const [selectedPath, setSelectedPath] = useState('')
   const [content, setContent] = useState('')
   const [savedContent, setSavedContent] = useState('')
   const [command, setCommand] = useState('')
   const [timeoutSeconds, setTimeoutSeconds] = useState(120)
+  const [disableCuda, setDisableCuda] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newPath, setNewPath] = useState('')
   const [loading, setLoading] = useState(true)
@@ -61,7 +83,7 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const next = await workspaceApi.files()
+      const next = await workspaceApi.files(workspaceId)
       setFiles(next)
       setError('')
     } catch (err) {
@@ -69,11 +91,17 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [workspaceId])
 
   useEffect(() => {
+    setSelectedPath('')
+    setContent('')
+    setSavedContent('')
+    setCommand('')
+    setResult(null)
+    setError('')
     void refresh()
-  }, [refresh])
+  }, [workspaceId, refresh])
 
   useEffect(() => {
     let cancelled = false
@@ -111,6 +139,57 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
     }
   }
 
+  function selectWorkspace(next: string) {
+    if (!next || next === workspaceId) return
+    if (dirty && !window.confirm('当前文件有未保存修改，切换工作区？')) return
+    onWorkspaceChange?.(next)
+  }
+
+  async function createNewWorkspace() {
+    const name = window.prompt('新建工作区名称', '新工作区')
+    const cleaned = name?.trim()
+    if (!cleaned) return
+    try {
+      const workspace = await createWorkspace(cleaned)
+      onWorkspaceChange?.(workspace.id)
+      setError('')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function renameActiveWorkspace() {
+    if (!activeWorkspace) return
+    const name = window.prompt('重命名工作区', activeWorkspace.name)
+    const cleaned = name?.trim()
+    if (!cleaned || cleaned === activeWorkspace.name) return
+    try {
+      await renameWorkspace(activeWorkspace.id, cleaned)
+      setError('')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function deleteActiveWorkspace() {
+    if (!activeWorkspace || activeWorkspace.is_default) return
+    if (
+      !window.confirm(
+        `删除工作区「${activeWorkspace.name}」？\n\n` +
+          '目录和文件会被删除，关联会话会迁移到默认工作区。',
+      )
+    ) {
+      return
+    }
+    try {
+      const fallback = await deleteWorkspace(activeWorkspace.id)
+      if (fallback) onWorkspaceChange?.(fallback.id)
+      setError('')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
   async function openFile(path: string) {
     if (!path) {
       setSelectedPath('')
@@ -124,7 +203,7 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
       return
     }
     try {
-      const file = await workspaceApi.read(path)
+      const file = await workspaceApi.read(path, workspaceId)
       setSelectedPath(file.path)
       setContent(file.content)
       setSavedContent(file.content)
@@ -140,7 +219,7 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
     if (!selectedPath) return
     setSaving(true)
     try {
-      const file = await workspaceApi.write(selectedPath, content)
+      const file = await workspaceApi.write(selectedPath, content, workspaceId)
       setSavedContent(file.content)
       setError('')
       await refresh()
@@ -155,7 +234,7 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
     const path = newPath.trim()
     if (!path) return
     try {
-      const file = await workspaceApi.write(path, '')
+      const file = await workspaceApi.write(path, '', workspaceId)
       setCreating(false)
       setNewPath('')
       await refresh()
@@ -174,7 +253,7 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
     if (!selectedPath) return
     if (!window.confirm(`删除 ${selectedPath}？`)) return
     try {
-      await workspaceApi.remove(selectedPath)
+      await workspaceApi.remove(selectedPath, workspaceId)
       setSelectedPath('')
       setContent('')
       setSavedContent('')
@@ -190,11 +269,18 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
   async function runCommand() {
     const trimmed = command.trim()
     if (!trimmed) return
+    const effectiveCommand = disableCuda
+      ? `CUDA_VISIBLE_DEVICES= ${trimmed}`
+      : trimmed
     setRunning(true)
     setResult(null)
     setError('')
     try {
-      const next = await workspaceApi.run(trimmed, timeoutSeconds)
+      const next = await workspaceApi.run(
+        effectiveCommand,
+        timeoutSeconds,
+        workspaceId,
+      )
       setResult(next)
       window.setTimeout(() => {
         outputRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -208,6 +294,66 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
 
   return (
     <div className="space-y-2.5 p-3">
+      <section className="rounded-xl border border-border/60 bg-card/40 p-2.5">
+        <div className="flex items-center gap-1.5">
+          <FolderOpen className="size-3.5 shrink-0 text-muted-foreground/60" />
+          <select
+            value={workspaceId ?? ''}
+            onChange={(event) => selectWorkspace(event.target.value)}
+            className="h-7 min-w-0 flex-1 rounded-md border border-border/60 bg-background/60 px-2 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            aria-label="切换工作区"
+          >
+            {workspaces.length === 0 ? (
+              <option value="">默认工作区</option>
+            ) : (
+              workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                  {workspace.is_default ? '（默认）' : ''}
+                </option>
+              ))
+            )}
+          </select>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-7 shrink-0 text-muted-foreground"
+            onClick={() => void createNewWorkspace()}
+            aria-label="新建工作区"
+          >
+            <Plus className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-7 shrink-0 text-muted-foreground"
+            onClick={() => void renameActiveWorkspace()}
+            disabled={!activeWorkspace}
+            aria-label="重命名工作区"
+          >
+            <Pencil className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+            onClick={() => void deleteActiveWorkspace()}
+            disabled={!activeWorkspace || activeWorkspace.is_default}
+            aria-label="删除工作区"
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
+        {activeWorkspacePath ? (
+          <div
+            className="mt-1 truncate font-mono text-[8.5px] text-muted-foreground/45"
+            title={activeWorkspace?.root ?? activeWorkspacePath}
+          >
+            {activeWorkspacePath}
+          </div>
+        ) : null}
+      </section>
+
       <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-2 text-[10px] leading-relaxed text-muted-foreground">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
         <span>
@@ -424,9 +570,21 @@ export function CodePanel({ initialPath }: { initialPath?: string | null }) {
             <option value={300}>5 分钟</option>
             <option value={600}>10 分钟</option>
           </select>
-          <span className="min-w-0 truncate">
-            工作目录已是 workspace，用相对路径
-          </span>
+          <label
+            className="ml-auto flex shrink-0 cursor-pointer items-center gap-1"
+            title="运行时添加 CUDA_VISIBLE_DEVICES=，用于当前 torch CUDA 初始化异常的环境"
+          >
+            <input
+              type="checkbox"
+              checked={disableCuda}
+              onChange={(event) => setDisableCuda(event.target.checked)}
+              className="size-3 accent-foreground"
+            />
+            禁用 CUDA
+          </label>
+        </div>
+        <div className="mt-0.5 text-[8px] leading-relaxed text-muted-foreground/40">
+          工作目录已是 workspace，命令里的文件用相对路径。
         </div>
       </section>
 

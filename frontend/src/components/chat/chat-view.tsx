@@ -19,6 +19,7 @@ import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useStreamingStore } from '@/stores/streaming-store'
 import { useUiStore } from '@/stores/ui-store'
+import { useWorkspaceStore } from '@/stores/workspace-store'
 import type { ChatMessage, ToolActivity } from '@/types'
 
 function messageOf(error: unknown) {
@@ -53,6 +54,8 @@ export function ChatView() {
   const appendMessageContent = useChatStore((state) => state.appendMessageContent)
   const replaceMessages = useChatStore((state) => state.replaceMessages)
 
+  const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId)
+  const setActiveWorkspace = useWorkspaceStore((state) => state.setActiveWorkspace)
   const provider = useCurrentProvider()
   const providers = useSettingsStore((state) => state.providers)
   const selectedModelId = useSettingsStore((state) => state.selectedModelId)
@@ -92,6 +95,15 @@ export function ChatView() {
     if (streamingConversationId === conversationId) return
     void loadConversation(conversationId)
   }, [conversationId, streamingConversationId, loadConversation])
+
+  useEffect(() => {
+    if (
+      conversation?.workspaceId &&
+      conversation.workspaceId !== activeWorkspaceId
+    ) {
+      setActiveWorkspace(conversation.workspaceId)
+    }
+  }, [conversation?.workspaceId, activeWorkspaceId, setActiveWorkspace])
 
   useEffect(() => {
     void loadPapers()
@@ -268,6 +280,7 @@ export function ChatView() {
         targetId = await createConversation({
           modelId: selectedModelId,
           providerConfigId: provider?.id ?? null,
+          workspaceId: activeWorkspaceId,
           useRag,
         })
         createdNew = true
@@ -376,6 +389,25 @@ export function ChatView() {
     }
   }
 
+  async function deleteMessagePair(messageId: string) {
+    if (!conversation) return
+    if (!window.confirm('删除这条问答？问题、回答、引用和运行记录都会删除。')) {
+      return
+    }
+    setSendError(null)
+    try {
+      const result = await messagesApi.remove(conversation.id, messageId)
+      const deleted = new Set(result.deleted_message_ids)
+      const remaining = conversation.messages.filter(
+        (message) => !deleted.has(message.id),
+      )
+      replaceMessages(conversation.id, remaining)
+      void loadConversations()
+    } catch (error) {
+      setSendError(messageOf(error))
+    }
+  }
+
   function handleScroll() {
     const element = scrollRef.current
     if (element) {
@@ -402,6 +434,7 @@ export function ChatView() {
                 const id = await createConversation({
                   modelId: selectedModelId,
                   providerConfigId: provider?.id ?? null,
+                  workspaceId: activeWorkspaceId,
                   useRag: draftUseRag,
                 })
                 navigate(`/c/${id}`, { replace: true })
@@ -459,6 +492,13 @@ export function ChatView() {
                   message.role === 'assistant'
                     ? () => {
                         void retryMessage(message.id)
+                      }
+                    : undefined
+                }
+                onDelete={
+                  message.role === 'assistant'
+                    ? () => {
+                        void deleteMessagePair(message.id)
                       }
                     : undefined
                 }

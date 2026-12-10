@@ -14,12 +14,14 @@ interface ChatState {
     title?: string
     modelId?: string | null
     providerConfigId?: string | null
+    workspaceId?: string | null
     useRag?: boolean
   }) => Promise<string>
   deleteConversation: (id: string) => Promise<void>
   renameConversation: (id: string, title: string) => Promise<void>
   setConversationPinned: (id: string, pinned: boolean) => Promise<void>
   setConversationUseRag: (id: string, useRag: boolean) => Promise<void>
+  setConversationWorkspace: (id: string, workspaceId: string) => Promise<void>
   setConversationModel: (
     id: string,
     providerConfigId: string,
@@ -135,6 +137,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         title: options.title,
         model_id: options.modelId ?? undefined,
         provider_config_id: options.providerConfigId ?? undefined,
+        workspace_id: options.workspaceId ?? undefined,
         use_rag: options.useRag,
       })
       const conversation = toConversation(summary)
@@ -206,6 +209,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         conversations: mapConversation(state.conversations, id, (conversation) => ({
           ...conversation,
           useRag,
+        })),
+        error: null,
+      }))
+    } catch (error) {
+      set({ error: errorMessage(error) })
+    }
+  },
+
+  setConversationWorkspace: async (id, workspaceId) => {
+    try {
+      await conversationsApi.update(id, { workspace_id: workspaceId })
+      set((state) => ({
+        conversations: mapConversation(state.conversations, id, (conversation) => ({
+          ...conversation,
+          workspaceId,
         })),
         error: null,
       }))

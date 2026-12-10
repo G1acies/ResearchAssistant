@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +11,12 @@ from ra_api.api.common import conversation_or_404, default_project, provider_or_
 from ra_api.db import get_session
 from ra_api.models import Conversation, Message, ProviderConfig, Run
 from ra_api.providers.registry import SUPPORTED_PROTOCOLS
-from ra_api.schemas import MessageOut, SendMessageRequest, SendMessageResponse
+from ra_api.schemas import (
+    MessageDeleteResponse,
+    MessageOut,
+    SendMessageRequest,
+    SendMessageResponse,
+)
 from ra_api.services.chat import chat_service
 from ra_api.services.run_manager import run_manager
 
@@ -247,3 +252,63 @@ async def retry_message(
         user_message=MessageOut.model_validate(user_message),
         assistant_message=MessageOut.model_validate(assistant_message),
     )
+
+
+@router.delete(
+    "/{conversation_id}/messages/{message_id}",
+    response_model=MessageDeleteResponse,
+)
+async def delete_message_pair(
+    conversation_id: UUID,
+    message_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> MessageDeleteResponse:
+    """Delete a user/assistant Q&A pair (and its runs) by either message id."""
+    project = await default_project(session)
+    conversation = await conversation_or_404(session, conversation_id, project.id)
+    message = await session.scalar(
+        select(Message).where(
+            Message.id == message_id,
+            Message.conversation_id == conversation.id,
+        )
+    )
+    if message is None:
+        raise HTTPException(status_code=404, detail="消息不存在")
+
+    await ensure_no_active_run(session, conversation.id)
+
+    runs = (
+        await session.scalars(
+            select(Run).where(
+                or_(
+                    Run.user_message_id == message.id,
+                    Run.assistant_message_id == message.id,
+                )
+            )
+        )
+    ).all()
+
+    target_ids: set[UUID] = {message.id}
+    for run in runs:
+        if run.user_message_id is not None:
+            target_ids.add(run.user_message_id)
+        if run.assistant_message_id is not None:
+            target_ids.add(run.assistant_message_id)
+        await session.delete(run)
+
+    messages = (
+        await session.scalars(
+            select(Message).where(
+                Message.id.in_(target_ids),
+                Message.conversation_id == conversation.id,
+            )
+        )
+    ).all()
+    deleted_ids: list[UUID] = []
+    for target in messages:
+        deleted_ids.append(target.id)
+        await session.delete(target)
+
+    conversation.updated_at = datetime.now(UTC)
+    await session.commit()
+    return MessageDeleteResponse(deleted_message_ids=deleted_ids)

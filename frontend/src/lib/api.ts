@@ -10,6 +10,7 @@ import type {
   EmbeddingConfigDraft,
   EmbeddingConfigInfo,
   EmbeddingTestResult,
+  MessageDeleteResponse,
   PaperInfo,
   ProviderInfo,
   RunLog,
@@ -17,6 +18,7 @@ import type {
   ProviderTestResult,
   WorkspaceFile,
   WorkspaceFileContent,
+  WorkspaceInfo,
   WorkspaceRunResult,
 } from '@/types'
 
@@ -153,6 +155,7 @@ export function toConversation(
     updatedAt: Date.parse(summary.updated_at),
     modelId: summary.model_id,
     providerConfigId: summary.provider_config_id,
+    workspaceId: summary.workspace_id,
     messages,
     pinned: summary.pinned,
     archived: summary.archived,
@@ -206,6 +209,7 @@ export const conversationsApi = {
   create: (input: {
     title?: string
     provider_config_id?: string
+    workspace_id?: string
     model_id?: string
     use_rag?: boolean
   }) =>
@@ -219,6 +223,7 @@ export const conversationsApi = {
     input: Partial<{
       title: string
       provider_config_id: string | null
+      workspace_id: string | null
       model_id: string | null
       archived: boolean
       pinned: boolean
@@ -246,6 +251,11 @@ export const messagesApi = {
       `/conversations/${conversationId}/messages/${messageId}/retry`,
       { method: 'POST' },
     ),
+  remove: (conversationId: string, messageId: string) =>
+    request<MessageDeleteResponse>(
+      `/conversations/${conversationId}/messages/${messageId}`,
+      { method: 'DELETE' },
+    ),
 }
 
 export const logsApi = {
@@ -271,25 +281,60 @@ export const datasetsApi = {
   list: () => request<DatasetInfo>('/datasets'),
 }
 
+export const workspacesApi = {
+  list: () => request<WorkspaceInfo[]>('/workspaces'),
+  create: (name: string) =>
+    request<WorkspaceInfo>('/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  update: (id: string, name: string) =>
+    request<WorkspaceInfo>(`/workspaces/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  remove: (id: string) =>
+    request<void>(`/workspaces/${id}`, { method: 'DELETE' }),
+}
+
+function workspaceQuery(workspaceId?: string | null) {
+  return workspaceId ? `workspace_id=${encodeURIComponent(workspaceId)}` : ''
+}
+
 export const workspaceApi = {
-  files: () => request<WorkspaceFile[]>('/workspace/files'),
-  read: (path: string) =>
-    request<WorkspaceFileContent>(`/workspace/file?path=${encodeURIComponent(path)}`),
-  write: (path: string, content: string) =>
+  files: (workspaceId?: string | null) => {
+    const query = workspaceQuery(workspaceId)
+    return request<WorkspaceFile[]>(`/workspace/files${query ? `?${query}` : ''}`)
+  },
+  read: (path: string, workspaceId?: string | null) => {
+    const query = workspaceQuery(workspaceId)
+    return request<WorkspaceFileContent>(
+      `/workspace/file?path=${encodeURIComponent(path)}${query ? `&${query}` : ''}`,
+    )
+  },
+  write: (path: string, content: string, workspaceId?: string | null) =>
     request<WorkspaceFileContent>('/workspace/file', {
       method: 'PUT',
-      body: JSON.stringify({ path, content }),
+      body: JSON.stringify({
+        path,
+        content,
+        ...(workspaceId ? { workspace_id: workspaceId } : {}),
+      }),
     }),
-  remove: (path: string) =>
-    request<void>(`/workspace/file?path=${encodeURIComponent(path)}`, {
-      method: 'DELETE',
-    }),
-  run: (command: string, timeoutSeconds?: number) =>
+  remove: (path: string, workspaceId?: string | null) => {
+    const query = workspaceQuery(workspaceId)
+    return request<void>(
+      `/workspace/file?path=${encodeURIComponent(path)}${query ? `&${query}` : ''}`,
+      { method: 'DELETE' },
+    )
+  },
+  run: (command: string, timeoutSeconds?: number, workspaceId?: string | null) =>
     request<WorkspaceRunResult>('/workspace/run', {
       method: 'POST',
       body: JSON.stringify({
         command,
         ...(timeoutSeconds ? { timeout_seconds: timeoutSeconds } : {}),
+        ...(workspaceId ? { workspace_id: workspaceId } : {}),
       }),
     }),
 }

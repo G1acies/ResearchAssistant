@@ -65,12 +65,25 @@ export interface Conversation {
   updatedAt: number
   modelId: string | null
   providerConfigId: string | null
+  workspaceId: string | null
   messages: ChatMessage[]
   pinned: boolean
   archived: boolean
   useRag: boolean
   modelConfirmed: boolean
   messageCount: number
+}
+
+export interface WorkspaceInfo {
+  id: string
+  project_id: string
+  name: string
+  is_default: boolean
+  conversation_count: number
+  root: string
+  display_path: string
+  created_at: string
+  updated_at: string
 }
 
 export type ProviderProtocol = 'anthropic' | 'openai_compatible'
@@ -126,6 +139,7 @@ export interface ApiConversationSummary {
   title: string
   message_count: number
   provider_config_id: string | null
+  workspace_id: string | null
   model_id: string | null
   archived: boolean
   pinned: boolean
@@ -173,6 +187,10 @@ export interface WorkspaceRunResult {
   duration_ms: number
   timed_out: boolean
   truncated: boolean
+}
+
+export interface MessageDeleteResponse {
+  deleted_message_ids: string[]
 }
 
 export interface ApiSendMessageResponse {

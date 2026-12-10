@@ -57,11 +57,42 @@ class Project(Base):
     conversations: Mapped[list["Conversation"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    workspaces: Mapped[list["Workspace"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
     papers: Mapped[list["Paper"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
     files: Mapped[list["FileObject"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class Workspace(Base):
+    __tablename__ = "workspace"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    project: Mapped[Project] = relationship(back_populates="workspaces")
+    conversations: Mapped[list["Conversation"]] = relationship(
+        back_populates="workspace"
+    )
+
+    __table_args__ = (
+        Index("ix_workspace_project_created", "project_id", "created_at"),
     )
 
 
@@ -102,6 +133,9 @@ class Conversation(Base):
     provider_config_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("provider_config.id", ondelete="SET NULL")
     )
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspace.id", ondelete="SET NULL")
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="新会话")
     model_id: Mapped[str | None] = mapped_column(String(200))
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -117,6 +151,7 @@ class Conversation(Base):
 
     project: Mapped[Project] = relationship(back_populates="conversations")
     provider: Mapped[ProviderConfig | None] = relationship(back_populates="conversations")
+    workspace: Mapped[Workspace | None] = relationship(back_populates="conversations")
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation",
         cascade="all, delete-orphan",

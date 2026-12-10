@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
+  Check,
   ChevronDown,
   FolderKanban,
   Library,
@@ -12,6 +13,14 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ConversationList } from '@/features/conversations/conversation-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
@@ -19,6 +28,7 @@ import { useChatStore } from '@/stores/chat-store'
 import { usePaperStore } from '@/stores/paper-store'
 import { useCurrentProvider, useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
+import { useWorkspaceStore } from '@/stores/workspace-store'
 
 const RESOURCES: Array<{
   label: string
@@ -38,8 +48,23 @@ export function Sidebar() {
   const deleteConversation = useChatStore((state) => state.deleteConversation)
   const renameConversation = useChatStore((state) => state.renameConversation)
   const setConversationPinned = useChatStore((state) => state.setConversationPinned)
+  const setConversationWorkspace = useChatStore(
+    (state) => state.setConversationWorkspace,
+  )
   const papers = usePaperStore((state) => state.papers)
   const papersActive = location.pathname.startsWith('/papers')
+
+  const workspaces = useWorkspaceStore((state) => state.workspaces)
+  const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId)
+  const setActiveWorkspace = useWorkspaceStore((state) => state.setActiveWorkspace)
+  const createWorkspace = useWorkspaceStore((state) => state.createWorkspace)
+  const activeWorkspace = workspaces.find(
+    (workspace) => workspace.id === activeWorkspaceId,
+  )
+  const activeWorkspacePath = activeWorkspace
+    ? (activeWorkspace.display_path ??
+      `./data/workspace/${activeWorkspace.id}`)
+    : './data'
 
   const provider = useCurrentProvider()
   const selectedModelId = useSettingsStore((state) => state.selectedModelId)
@@ -66,9 +91,30 @@ export function Sidebar() {
       const id = await createConversation({
         modelId: selectedModelId,
         providerConfigId: selectedProviderId,
+        workspaceId: activeWorkspaceId,
       })
       navigate(`/c/${id}`)
       setSidebarOpen(false)
+    } catch {
+      // The store surfaces the error in the app shell.
+    }
+  }
+
+  function handleSwitchWorkspace(workspaceId: string) {
+    if (!workspaceId || workspaceId === activeWorkspaceId) return
+    setActiveWorkspace(workspaceId)
+    if (conversationId) {
+      void setConversationWorkspace(conversationId, workspaceId)
+    }
+  }
+
+  async function handleCreateWorkspace() {
+    const name = window.prompt('新建工作区名称', '新工作区')
+    const cleaned = name?.trim()
+    if (!cleaned) return
+    try {
+      const workspace = await createWorkspace(cleaned)
+      handleSwitchWorkspace(workspace.id)
     } catch {
       // The store surfaces the error in the app shell.
     }
@@ -97,21 +143,59 @@ export function Sidebar() {
       )}
     >
       <div className="space-y-3 p-3 pb-2">
-        <button
-          type="button"
-          className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-card/70"
-        >
-          <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <FolderKanban className="size-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[12px] font-semibold">默认研究项目</div>
-            <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-              本地工作区 · ./data
-            </div>
-          </div>
-          <ChevronDown className="size-3.5 text-muted-foreground/60" />
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-card/70"
+            >
+              <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <FolderKanban className="size-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[12px] font-semibold">
+                  {activeWorkspace?.name ?? '工作区'}
+                </div>
+                <div
+                  className="mt-0.5 whitespace-normal break-all font-mono text-[8.5px] leading-relaxed text-muted-foreground"
+                  title={activeWorkspace?.root ?? activeWorkspacePath}
+                >
+                  {activeWorkspacePath}
+                </div>
+              </div>
+              <ChevronDown className="size-3.5 text-muted-foreground/60" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-[252px]">
+            <DropdownMenuLabel>代码工作区</DropdownMenuLabel>
+            {workspaces.map((workspace) => (
+              <DropdownMenuItem
+                key={workspace.id}
+                onSelect={() => handleSwitchWorkspace(workspace.id)}
+                className="gap-2"
+              >
+                <FolderKanban className="size-3.5 text-muted-foreground/60" />
+                <span className="min-w-0 flex-1 truncate text-[12px]">
+                  {workspace.name}
+                </span>
+                {workspace.is_default ? (
+                  <span className="text-[9px] text-muted-foreground/45">默认</span>
+                ) : null}
+                {workspace.id === activeWorkspaceId ? (
+                  <Check className="size-3.5 text-foreground/70" />
+                ) : null}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => void handleCreateWorkspace()}
+              className="gap-2"
+            >
+              <Plus className="size-3.5 text-muted-foreground/60" />
+              <span className="text-[12px]">新建工作区</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <Button className="w-full justify-start gap-2" onClick={handleNewConversation}>
           <Plus className="size-4" />
@@ -137,7 +221,7 @@ export function Sidebar() {
         <div className="px-3 pb-1">
           <div className="flex items-center justify-between px-1 pb-1.5 pt-1">
             <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/55">
-              研究空间
+              工作区资源
             </span>
           </div>
           <div className="space-y-0.5">

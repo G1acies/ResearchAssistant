@@ -18,6 +18,7 @@ function errorMessage(error: unknown) {
 }
 
 export function CodeBlock({ code, language }: { code: string; language?: string }) {
+  const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId)
   const [copied, setCopied] = useState(false)
   const [saving, setSaving] = useState(false)
   const [savedPath, setSavedPath] = useState('')
@@ -35,7 +36,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
 
   async function saveToWorkspace() {
     const path = window.prompt(
-      '保存到项目工作区，文件名（可带目录）：',
+      '保存到工作区，文件名（可带目录）：',
       suggestedFilename(language),
     )
     const cleaned = path?.trim()
@@ -44,7 +45,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
     setSaving(true)
     setError('')
     try {
-      const file = await workspaceApi.write(cleaned, code)
+      const file = await workspaceApi.write(cleaned, code, activeWorkspaceId)
       setSavedPath(file.path)
       useWorkspaceStore.getState().requestOpenFile(file.path)
       useSettingsStore.getState().setWorkspaceOpen(true)
@@ -78,7 +79,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
             className="h-6 gap-1 px-1.5 text-[9.5px] text-muted-foreground hover:text-foreground"
             onClick={() => void saveToWorkspace()}
             disabled={saving}
-            title="写入项目工作区，随后在代码面板运行"
+            title="写入当前工作区，随后在代码面板运行"
           >
             {saving ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
             保存到工作区

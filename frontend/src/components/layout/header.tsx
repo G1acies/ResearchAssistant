@@ -8,6 +8,7 @@ import { useChatStore } from '@/stores/chat-store'
 import { usePaperStore } from '@/stores/paper-store'
 import { useSettingsStore } from '@/stores/settings-store'
 import { useUiStore } from '@/stores/ui-store'
+import { useWorkspaceStore } from '@/stores/workspace-store'
 
 export function Header() {
   const { conversationId } = useParams()
@@ -18,6 +19,11 @@ export function Header() {
   const toggleWorkspace = useSettingsStore((state) => state.toggleWorkspace)
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const openSettings = useUiStore((state) => state.openSettings)
+  const workspaces = useWorkspaceStore((state) => state.workspaces)
+  const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId)
+  const workspaceName =
+    workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name ??
+    '工作区'
 
   const conversation = conversations.find((item) => item.id === conversationId)
   const isPapers = location.pathname.startsWith('/papers')
@@ -47,7 +53,7 @@ export function Header() {
       <div className="hidden h-5 w-px bg-border/80 sm:block" />
 
       <div className="flex min-w-0 flex-1 items-center gap-2 text-[12px] text-muted-foreground">
-        <span className="hidden shrink-0 sm:inline">默认研究项目</span>
+        <span className="hidden shrink-0 sm:inline">{workspaceName}</span>
         <span className="hidden shrink-0 text-border sm:inline">/</span>
         <span className="truncate font-medium text-foreground/85">{title}</span>
       </div>

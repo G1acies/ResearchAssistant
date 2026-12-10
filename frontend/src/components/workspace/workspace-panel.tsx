@@ -46,12 +46,17 @@ export function WorkspacePanel() {
   const { conversationId } = useParams()
   const [tab, setTab] = useState<WorkspaceTab>('context')
   const openFilePath = useWorkspaceStore((state) => state.openFilePath)
+  const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId)
+  const setActiveWorkspace = useWorkspaceStore((state) => state.setActiveWorkspace)
 
   useEffect(() => {
     if (openFilePath) setTab('files')
   }, [openFilePath])
 
   const conversations = useChatStore((state) => state.conversations)
+  const setConversationWorkspace = useChatStore(
+    (state) => state.setConversationWorkspace,
+  )
   const paperCount = usePaperStore((state) => state.papers.length)
   const provider = useCurrentProvider()
   const selectedModelId = useSettingsStore((state) => state.selectedModelId)
@@ -60,6 +65,14 @@ export function WorkspacePanel() {
 
   const conversation = conversations.find((item) => item.id === conversationId)
   const model = getModelOption(conversation?.modelId ?? selectedModelId, provider)
+  const currentWorkspaceId = conversation?.workspaceId ?? activeWorkspaceId
+
+  async function handleWorkspaceChange(workspaceId: string) {
+    setActiveWorkspace(workspaceId)
+    if (conversation) {
+      await setConversationWorkspace(conversation.id, workspaceId)
+    }
+  }
 
   const citationCount = useMemo(() => {
     const messages = conversation?.messages ?? []
@@ -215,7 +228,11 @@ export function WorkspacePanel() {
         ) : tab === 'logs' ? (
           <LogsPanel conversationId={conversationId} />
         ) : (
-          <CodePanel initialPath={openFilePath} />
+          <CodePanel
+            initialPath={openFilePath}
+            workspaceId={currentWorkspaceId}
+            onWorkspaceChange={handleWorkspaceChange}
+          />
         )}
       </ScrollArea>
     </aside>

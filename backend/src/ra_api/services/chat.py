@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ra_api.config import get_settings
 from ra_api.crypto import decrypt_api_key
 from ra_api.db import SessionLocal
-from ra_api.models import Conversation, Message, ProviderConfig, Run
+from ra_api.models import Conversation, Message, ProviderConfig, Run, Workspace
 from ra_api.providers.base import ProviderError, ToolCall
 from ra_api.providers.registry import build_provider
 from ra_api.services.events import append_event
@@ -27,6 +28,7 @@ from ra_api.services.tools import (
     preview_tool_call,
     tool_schemas,
 )
+from ra_api.services.workspaces import ensure_default_workspace, workspace_root
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -133,6 +135,19 @@ class ChatService:
                 )
                 return
 
+            workspace = (
+                await session.get(Workspace, conversation.workspace_id)
+                if conversation.workspace_id
+                else None
+            )
+            if workspace is None:
+                workspace = await ensure_default_workspace(
+                    session, conversation.project_id
+                )
+                conversation.workspace_id = workspace.id
+                await session.commit()
+            workspace_path = workspace_root(workspace)
+
             run.status = "running"
             run.started_at = datetime.now(UTC)
             await append_event(
@@ -173,6 +188,7 @@ class ChatService:
                     "provider": provider_config.name,
                     "model": model_id,
                     "use_rag": conversation.use_rag,
+                    "workspace": workspace.name,
                     "history_messages": len(history),
                 },
             )
@@ -420,6 +436,7 @@ class ChatService:
                             session,
                             run=run,
                             conversation=conversation,
+                            workspace_path=workspace_path,
                             call=call,
                             step=step,
                         )
@@ -534,6 +551,7 @@ class ChatService:
         *,
         run: Run,
         conversation: Conversation,
+        workspace_path: Path,
         call: ToolCall,
         step: int,
     ) -> ToolExecutionResult:
@@ -564,7 +582,7 @@ class ChatService:
 
         if is_write_tool(call.name):
             diff = await preview_tool_call(
-                conversation.project_id, call.name, call.arguments
+                workspace_path, call.name, call.arguments
             )
             approval_payload = {
                 **payload,
@@ -630,7 +648,7 @@ class ChatService:
                 return result
 
         result = await execute_tool(
-            conversation.project_id, call.name, call.arguments
+            workspace_path, call.name, call.arguments
         )
         await self._finish_tool(
             session,
